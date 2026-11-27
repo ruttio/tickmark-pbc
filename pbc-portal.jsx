@@ -814,12 +814,15 @@ export default function App() {
   const setPeriodStatusMut = (id, status) => run(() => firmApi.setPeriodStatus(id, status), reloadDetail);
   const renamePeriod = (id, label) => run(() => firmApi.setPeriodLabel(id, label), reloadDetail);
   // Rename a document category across the period currently being viewed.
-  const renameCategory = (oldCat) => {
-    const next = prompt("เปลี่ยนชื่อหมวดนี้ (ทุกรายการในหมวดจะเปลี่ยนตาม)", oldCat);
-    if (next && next.trim() && next.trim() !== oldCat) {
-      run(() => firmApi.renameCategory(eng.id, oldCat, next.trim(), periodId), reloadDetail);
-    }
-  };
+  const [renaming, setRenaming] = useState(null);       // { title, label, initial, onSave } for RenameModal
+  const renameCategory = (oldCat) => setRenaming({
+    title: "เปลี่ยนชื่อหมวด", label: "ชื่อหมวด (ทุกรายการในหมวดจะเปลี่ยนตาม)", initial: oldCat,
+    onSave: (name) => run(() => firmApi.renameCategory(eng.id, oldCat, name, periodId), reloadDetail),
+  });
+  const askRenamePeriod = (id, current, unit) => setRenaming({
+    title: `เปลี่ยนชื่อ${unit}`, label: `ชื่อ${unit}`, initial: current,
+    onSave: (name) => renamePeriod(id, name),
+  });
   // Delete a phase opened by mistake. Clear the viewed period first so the
   // default-period effect re-resolves to a surviving one after the reload.
   const deletePeriodMut = (id) => run(() => firmApi.deletePeriod(id), async () => { setOpenItem(null); setPeriodId(null); await reloadDetail(); });
@@ -1135,7 +1138,7 @@ export default function App() {
                   <span className="nv-eh-type">{eng.template}</span>
                   {isMultiPeriod(eng.cadence) && (
                     <PeriodSwitcher cadence={eng.cadence} periods={eng.periods || []} periodId={periodId} busy={busy}
-                      onSwitch={setPeriodId} onOpenNext={() => setModal("openPeriod")} onSetStatus={setPeriodStatusMut} onRename={renamePeriod} onDelete={deletePeriodMut} />
+                      onSwitch={setPeriodId} onOpenNext={() => setModal("openPeriod")} onSetStatus={setPeriodStatusMut} onRename={askRenamePeriod} onDelete={deletePeriodMut} />
                   )}
                   {/* A one-off audit stays single-period until the firm decides
                       to work it in phases (e.g. after sampling) — this is the
@@ -1486,6 +1489,7 @@ export default function App() {
         <CreateDeliverableModal periodLabel={eng.cadence === "monthly" ? activePeriod?.label : null}
           busy={busy} onClose={() => setModal(null)} onCreate={createDeliverable} />
       )}
+      {renaming && <RenameModal {...renaming} onClose={() => setRenaming(null)} />}
       {modal === "settings" && eng && (
         <PortalSettingsModal eng={eng} onClose={() => setModal(null)}
           onSavePasscode={(code) => setEngPasscode(eng.id, code)}
@@ -1846,10 +1850,7 @@ function PeriodSwitcher({ cadence, periods, periodId, busy, onSwitch, onOpenNext
           offered for every multi-period cadence, not just phases. */}
       {onRename && (
         <button className="nv-mitem" disabled={busy}
-          onClick={() => {
-            const name = prompt(`ชื่อ${W.unit}นี้`, current.label);
-            if (name && name.trim() && name.trim() !== current.label) onRename(current.id, name.trim());
-          }}>
+          onClick={() => onRename(current.id, current.label, W.unit)}>
           <Icon name="note" size={13} style={{ verticalAlign: "-2px", marginRight: 6 }} />เปลี่ยนชื่อ{W.unit}
         </button>
       )}
@@ -3257,14 +3258,10 @@ function GenerateModal({ onClose, onCreate, busy, source }) {
   const toggleAll = () => setItems((p) => p.map((i) => ({ ...i, include: !allOn })));
   const editDesc = (id, description) => setItems((p) => p.map((i) => (i.id === id ? { ...i, description } : i)));
   // Rename a category before the portal exists — updates every item in the
-  // group in local state (prompt-based, like the in-portal rename, so the
+  // group in local state (modal-based, like the in-portal rename, so the
   // grouped list doesn't re-key on every keystroke and steal focus).
-  const renameCat = (oldCat) => {
-    const next = prompt("เปลี่ยนชื่อหมวดนี้", oldCat);
-    if (next && next.trim() && next.trim() !== oldCat) {
-      setItems((p) => p.map((i) => (i.category === oldCat ? { ...i, category: next.trim() } : i)));
-    }
-  };
+  const [renamingCat, setRenamingCat] = useState(null);   // category being renamed
+  const renameCat = (oldCat) => setRenamingCat(oldCat);
   const removeCustom = (id) => setItems((p) => p.filter((i) => i.id !== id));
   const addCustom = () => {
     const d = newDesc.trim(); if (!d) return;
@@ -3299,6 +3296,11 @@ function GenerateModal({ onClose, onCreate, busy, source }) {
     });
   };
   return (
+    <>
+    {renamingCat !== null && (
+      <RenameModal title="เปลี่ยนชื่อหมวด" label="ชื่อหมวด" initial={renamingCat} onClose={() => setRenamingCat(null)}
+        onSave={(name) => setItems((p) => p.map((i) => (i.category === renamingCat ? { ...i, category: name } : i)))} />
+    )}
     <Modal title={source ? "สร้างพอร์ทัลปีถัดไป (Roll-forward)" : "Generate request list"} onClose={onClose} wide>
       {source && <p className="tk-tplblurb" style={{ marginTop: 0 }}>คัดลอกจาก <b>{source.client}</b> — ปรับงวด/รหัสใหม่ให้แล้ว ตรวจรายการแล้วกดสร้างได้เลย (ทุกข้อเริ่มที่ "รออัปโหลด")</p>}
       <div className="tk-field-row">
@@ -3402,6 +3404,7 @@ function GenerateModal({ onClose, onCreate, busy, source }) {
         </button>
       </div>
     </Modal>
+    </>
   );
 }
 
@@ -4132,6 +4135,33 @@ function Modal({ title, children, onClose, wide }) {
         <div className="tk-modal-body">{children}</div>
       </div>
     </>
+  );
+}
+
+// In-app replacement for window.prompt(): embedded browsers (Electron, some
+// in-app webviews) throw "prompt() is not supported", so every rename goes
+// through this small modal instead. `onSave` gets the trimmed, changed name.
+function RenameModal({ title, label, initial, onClose, onSave }) {
+  const [value, setValue] = useState(initial || "");
+  const next = value.trim();
+  const canSave = !!next && next !== (initial || "").trim();
+  const submit = (e) => {
+    e.preventDefault();
+    if (!canSave) return;
+    onSave(next);
+    onClose();
+  };
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="tk-field"><span>{label}</span>
+          <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()} /></label>
+        <div className="tk-modal-actions">
+          <button type="button" className="tk-btn ghost" onClick={onClose}>ยกเลิก</button>
+          <button type="submit" className="tk-btn primary" disabled={!canSave}>บันทึก</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
