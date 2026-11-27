@@ -264,6 +264,9 @@ function nextPeriodEnd(periods) {
   return new Date(base.getFullYear(), base.getMonth() + 2, 0).getTime();
 }
 // Cadences that span more than one period (so the period switcher shows and
+  // An audit phase key ('phase-0002') or a null periodEnd parses to an Invalid
+  // Date; toISOString() on that throws and white-screens the modal's useState.
+  if (Number.isNaN(base.getTime())) base = new Date();
 // items/deliverables scope to the period being viewed). 'monthly' = bookkeeping
 // months; 'phased' = audit phases (planning / interim / post-sampling / …).
 // 'once' is a single-period audit portal — no switcher.
