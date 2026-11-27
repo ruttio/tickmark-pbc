@@ -722,6 +722,13 @@
 .nv-bulk .lk:hover{text-decoration:underline}
 .nv-bulk .lk:first-of-type{margin-left:auto}
 .nv-bulk .lk.far{margin-left:auto}
+/* press-and-hold drag to reorder (src/ReorderList.jsx) */
+.nv-list.reorderable .nv-doc{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.nv-list.reordering{cursor:grabbing}
+.nv-list.reordering .nv-doc-open{cursor:grabbing}
+.nv-list .nv-doc.shifting{transition:transform .16s ease}
+.nv-list .nv-doc.dragging{position:relative;z-index:5;background:#fff;border-left-color:#12B39A;box-shadow:0 12px 28px rgba(8,26,52,.20);transition:none;opacity:.98}
+@media(prefers-reduced-motion:reduce){ .nv-list .nv-doc.shifting{transition:none} }
 .nv-doc-no{font:400 12px 'Inter',sans-serif;color:#64748B;min-width:22px}
 .nv-doc-main{flex:1;min-width:0}
 .nv-doc-name{font:500 14px 'Inter','IBM Plex Sans Thai',sans-serif;color:#0F172A;overflow-wrap:anywhere}

@@ -9,6 +9,8 @@ import { CommentThread } from "./src/CommentThread.jsx";
 import { Analytics } from "./src/Analytics.jsx";
 import { Icon } from "./src/icons.jsx";
 import { isPastDueDate } from "./lib/dateUtils.js";
+import { computeReorder } from "./lib/reorder.js";
+import ReorderList from "./src/ReorderList.jsx";
 import "./src/portal.css"; // shared stylesheet (also used by the client portal)
 import "./src/firmPeriods.css"; // firm-only: period switcher + deliverables surface
 
@@ -1049,6 +1051,25 @@ export default function App() {
     () => bulkPool.filter((it) => sel.has(it.id)).map((it) => it.id),
     [bulkPool, sel]
   );
+  // Press-and-hold drag to reorder within a category. Only offered while the
+  // list shows each category in full (a status filter or a text search would
+  // hide rows, and dropping "between" visible rows would be ambiguous).
+  const canReorder = !busy && !itemQ.trim() && statusSel.length === 0;
+  const moveItem = (cat, id, toIndex) => {
+    const { updates } = computeReorder(periodItems, cat, id, toIndex);
+    if (!updates.length) return;
+    const sortById = new Map(updates.map((u) => [u.id, u.sort]));
+    // Optimistic: reorder on screen immediately, then save; reload on failure.
+    setEng((e) => (e ? {
+      ...e,
+      items: e.items.map((it) => (sortById.has(it.id) ? { ...it, sort: sortById.get(it.id) } : it)).sort((a, b) => a.sort - b.sort),
+    } : e));
+    firmApi.reorderItems(updates).catch(async (e) => {
+      setErr(e.message || "เรียงลำดับไม่สำเร็จ");
+      alert(e.message || "เรียงลำดับไม่สำเร็จ");
+      await reloadDetail();
+    });
+  };
   const toggleSel = (id) => setSel((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -1312,7 +1333,7 @@ export default function App() {
                           <Icon name="note" size={12} />
                         </button>
                         <span className="gline" /><span className="gn">{items.filter((i) => i.status === "accepted").length}/{items.length}</span></div>
-                        <div className="nv-list">
+                        <ReorderList className="nv-list" enabled={canReorder && items.length > 1} onMove={(id, to) => moveItem(cat, id, to)}>
                           {items.map((it, idx) => {
                             const od = isOverdue(it);
                             const rowCls = it.status === "accepted" ? "acc" : od ? "od" : "";
@@ -1321,7 +1342,7 @@ export default function App() {
                             const selectable = canBulk(it);
                             const checked = selectable && sel.has(it.id);
                             return (
-                              <div key={it.id} className={`nv-doc ${rowCls} ${checked ? "sel" : ""}`}>
+                              <div key={it.id} data-rid={it.id} className={`nv-doc ${rowCls} ${checked ? "sel" : ""}`}>
                                 {selectable ? (
                                   <input type="checkbox" className="nv-doc-ck" checked={checked} disabled={busy}
                                     aria-label={`เลือก ${it.description}`} onChange={() => toggleSel(it.id)} />
@@ -1345,7 +1366,7 @@ export default function App() {
                               </div>
                             );
                           })}
-                        </div>
+                        </ReorderList>
                       </div>
                     ))}
                     <p className="nv-foot">Firm workspace · {periodItems.length} items · backed by Supabase (RLS-scoped)</p>
