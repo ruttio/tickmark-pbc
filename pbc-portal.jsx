@@ -10,6 +10,7 @@ import { Analytics } from "./src/Analytics.jsx";
 import { Icon } from "./src/icons.jsx";
 import { isPastDueDate } from "./lib/dateUtils.js";
 import { computeReorder } from "./lib/reorder.js";
+import { zipEntryPath, uniquePath } from "./lib/zipLayout.js";
 import ReorderList from "./src/ReorderList.jsx";
 import "./src/portal.css"; // shared stylesheet (also used by the client portal)
 import "./src/firmPeriods.css"; // firm-only: period switcher + deliverables surface
@@ -884,7 +885,20 @@ export default function App() {
   const downloadZip = (onlyNew) =>
     run(async () => {
       if (!eng) return;
-      let files = periodItems.flatMap((it) => it.files.map((f) => ({ ...f, folder: it.category, ref: it.ref })));
+      // Number folders and files the way the portal shows them (category order,
+      // then "01, 02…" inside a category) so an alphabetical folder view matches.
+      const catNo = new Map();
+      const itemNo = new Map();
+      const perCat = new Map();
+      periodItems.forEach((it) => {
+        if (!catNo.has(it.category)) catNo.set(it.category, catNo.size + 1);
+        const n = (perCat.get(it.category) || 0) + 1;
+        perCat.set(it.category, n);
+        itemNo.set(it.id, String(n).padStart(2, "0"));
+      });
+      let files = periodItems.flatMap((it) => it.files.map((f) => ({
+        ...f, category: it.category, catNo: catNo.get(it.category), prefix: itemNo.get(it.id),
+      })));
       const received = files.length;
       // Deliverables come too. Offline archiving is now the retention story —
       // portals expire and their objects are deleted, so the firm's own filed
@@ -897,9 +911,9 @@ export default function App() {
         files = files.concat(
           visibleDeliverables.flatMap((d) => d.files.map((f) => ({
             ...f,
-            folder: `งานส่งมอบ/${d.title}`,
+            category: "งานส่งมอบ", subfolder: d.title, catNo: catNo.size + 1,   // sorts after the request categories
             // Only meaningful past the first round; keeps v1 filenames untouched.
-            ref: (f.revision ?? 1) > 1 ? `v${f.revision}` : "",
+            prefix: (f.revision ?? 1) > 1 ? `v${f.revision}` : "",
           }))),
         );
       }
@@ -908,11 +922,12 @@ export default function App() {
       const JSZip = (await import("jszip")).default;
       const zip = new JSZip();
       const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
+      const taken = new Set();
       for (const f of files) {
         const url = await firmApi.signedDownloadUrl(f.storagePath, { filename: f.name });
         const res = await fetch(url);
         if (!res.ok) continue;
-        zip.file(`${f.folder.split("/").map(safe).join("/")}/${f.ref ? f.ref + "_" : ""}${safe(f.name)}`, await res.blob());
+        zip.file(uniquePath(zipEntryPath(f), taken), await res.blob());
       }
       const blob = await zip.generateAsync({ type: "blob" });
       const a = document.createElement("a");
