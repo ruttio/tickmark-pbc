@@ -10,7 +10,7 @@ import { Analytics } from "./src/Analytics.jsx";
 import { Icon } from "./src/icons.jsx";
 import { isPastDueDate } from "./lib/dateUtils.js";
 import { computeReorder } from "./lib/reorder.js";
-import { zipEntryPath, uniquePath } from "./lib/zipLayout.js";
+import { zipEntryPath, uniquePath, zipFileName } from "./lib/zipLayout.js";
 import ReorderList from "./src/ReorderList.jsx";
 import "./src/portal.css"; // shared stylesheet (also used by the client portal)
 import "./src/firmPeriods.css"; // firm-only: period switcher + deliverables surface
@@ -921,7 +921,6 @@ export default function App() {
       setModal(null);
       const JSZip = (await import("jszip")).default;
       const zip = new JSZip();
-      const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
       const taken = new Set();
       for (const f of files) {
         const url = await firmApi.signedDownloadUrl(f.storagePath, { filename: f.name });
@@ -932,7 +931,7 @@ export default function App() {
       const blob = await zip.generateAsync({ type: "blob" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `PBC_${safe(eng.client)}${onlyNew ? "_new" : ""}.zip`;
+      a.download = zipFileName({ client: eng.client, phase: isMultiPeriod(eng.cadence) ? activePeriod?.label : "", onlyNew });
       a.click();
       URL.revokeObjectURL(a.href);
       // Only client uploads carry a "firm downloaded it" flag — deliverables

@@ -46,3 +46,25 @@ describe("uniquePath", () => {
     expect(uniquePath("a/01_x.pdf", taken)).toBe("a/01_x (3).pdf");
   });
 });
+
+import { zipFileName } from "../lib/zipLayout.js";
+
+describe("zipFileName", () => {
+  it("names company, phase and download mode", () => {
+    expect(zipFileName({ client: "CGI MOTOR 2023 CO., LTD.", phase: "การนับสินค้าคงเหลือประจำปี 2569", onlyNew: false }))
+      .toBe("PBC_CGI MOTOR 2023 CO., LTD_การนับสินค้าคงเหลือประจำปี 2569_ทั้งหมด.zip");
+    expect(zipFileName({ client: "ACME", phase: "Planning", onlyNew: true }))
+      .toBe("PBC_ACME_Planning_เฉพาะที่ยังไม่ได้โหลด.zip");
+  });
+
+  it("omits the phase for a single-period portal", () => {
+    expect(zipFileName({ client: "ACME", phase: "", onlyNew: false })).toBe("PBC_ACME_ทั้งหมด.zip");
+    expect(zipFileName({ client: "ACME", phase: undefined, onlyNew: false })).toBe("PBC_ACME_ทั้งหมด.zip");
+  });
+
+  it("strips characters Windows forbids and keeps the name a sane length", () => {
+    const n = zipFileName({ client: 'A/B:C*"?', phase: "ก".repeat(300), onlyNew: false });
+    expect(n).not.toMatch(/[\\/:*?"<>|]/);
+    expect(n.length).toBeLessThan(140);
+  });
+});
