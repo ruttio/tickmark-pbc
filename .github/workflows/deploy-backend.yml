@@ -49,7 +49,7 @@ jobs:
       - name: Preview database changes
         run: supabase db push --remote --dry-run
       - name: Apply database migrations
-        run: supabase db push --remote
+        run: supabase db push --remote --yes
       - name: Deploy all Edge Functions
         run: supabase functions deploy --remote="$SUPABASE_PROJECT_ID" --yes
       - name: Read-only smoke tests

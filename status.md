@@ -3,7 +3,7 @@
 _Last updated: 2026-12-15. Keep this file short: edit in place, drop lines that are no longer true._
 
 ## Where things stand
-`main` is 1 commit ahead of `origin/main` (`56dbb72`; the ahead commit is "track downloaded per firm user"; Cloudflare deploy of `56dbb72` not checked). Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
+`main` is in sync with `origin/main` at `ed340de` (pushed 2026-12-15; Cloudflare deploy not checked). Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
 
 ## Recently shipped (newest first)
 - `56dbb72` Firm sign-out uses `scope: "local"`, so signing out on the web no longer kills the Gnosis desktop session. Verified in a clean checkout (`npm run verify` 162/162, vite build OK).
@@ -14,9 +14,9 @@ _Last updated: 2026-12-15. Keep this file short: edit in place, drop lines that 
 - `c4759bd`/`b3806f9` "Add phase" no longer crashes when phases already exist (`nextPeriodEnd` got an Invalid Date).
 - `a041d17` Long item titles wrap instead of overflowing the firm item list (`.nv-work` grid column is `minmax(0,1fr)`).
 
-## Per-user "downloaded" state — committed locally, NOT pushed, migration NOT applied
+## Per-user "downloaded" state — pushed in `ed340de`; migration applied by the deploy-backend workflow (check the run is green)
 "ยังไม่ได้โหลด" used one shared column (`item_files.firm_downloaded_at`), so after staff A zipped everything, staff B's "only new" zip was empty. Now each firm user has own rows in `item_file_downloads` (migration `20261215000000_per_user_file_downloads.sql`, RLS = own rows only). Touched: `lib/portalApi.js` (`mapFile`, `markFilesDownloaded`, the three `item_files(*, item_file_downloads(downloaded_at))` selects, dashboard `unsavedFiles`), tests `test/firmapi-downloads.test.js` + a case in `test/portalapi.test.js`. `npm run verify` 173/173. `firm_downloaded_at` is still stamped (analytics first-view). No backfill: every user sees old files as "not downloaded" once.
-- **Deploy order matters:** apply the migration BEFORE the frontend ships, or the firm item list fails to load (the select embeds `item_file_downloads`).
+- **Deploy order lesson:** the frontend went live before the migration and the firm item list showed "Could not find a relationship between item_files and item_file_downloads". The backend workflow had failed because `supabase db push` needs `--yes` in CI (fixed). A migration that a new select depends on must be live before the frontend push.
 - Not tested against a real Supabase (embed + RLS + upsert); try with two firm accounts on one portal.
 - `portalApi.js` and `test/portalapi.test.js` also hold the folder-upload hunks below, so stage only the download hunks when committing.
 
