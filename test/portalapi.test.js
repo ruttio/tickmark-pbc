@@ -25,6 +25,17 @@ describe("portal row mappers", () => {
     });
   });
 
+  // "Downloaded" is per firm user: only the caller's own item_file_downloads
+  // row counts. The shared item_files.firm_downloaded_at (someone at the firm
+  // got it) must NOT make a file look downloaded for a colleague.
+  it("downloadedAt comes from the caller's own download row, not the shared column", () => {
+    const base = { id: "f1", name: "a.pdf", size: 1, storage_path: "e/i/a.pdf" };
+    expect(mapFile({ ...base, firm_downloaded_at: "2026-07-14T01:00:00Z", item_file_downloads: [] }).downloadedAt).toBeNull();
+    expect(mapFile({ ...base, firm_downloaded_at: "2026-07-14T01:00:00Z" }).downloadedAt).toBeNull();
+    expect(mapFile({ ...base, item_file_downloads: [{ downloaded_at: "2026-07-15T02:00:00Z" }] }).downloadedAt)
+      .toBe(Date.parse("2026-07-15T02:00:00Z"));
+  });
+
   it("maps nested item relations and comment counts", () => {
     const item = mapItem({
       id: "i1", ref: "01", category: "", description: "Bank statement", required: 1,
