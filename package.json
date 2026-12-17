@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:vault-live": "node --env-file-if-exists=.env.vault-test scripts/vault-live-test.mjs",
     "build": "npm run verify:env && eslint . && vite build",
     "preview": "vite preview",
     "verify:repo": "node scripts/verify-deployment.mjs",

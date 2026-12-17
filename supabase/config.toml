@@ -16,3 +16,8 @@ verify_jwt = true
 
 [functions.notify]
 verify_jwt = true
+
+# Gnosis encrypted sync: presigned URLs for the gnosis-vault bucket. Signed-in
+# (approved) users only; every vault RPC runs as the caller.
+[functions.vault]
+verify_jwt = true

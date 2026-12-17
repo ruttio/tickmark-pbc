@@ -19,6 +19,8 @@ const expectedMigrations = [
   "20260713000300_analytics.sql",
   "20260713000400_disable_legacy_pg_cron_purge.sql",
   "20260715000100_analytics_evidence.sql",
+  "20261215000100_vault.sql",
+  "20261215000200_vault_restored_from.sql",
 ];
 
 if (!existsSync(migrationDir)) failures.push("missing supabase/migrations");
@@ -32,7 +34,7 @@ else {
   }
 }
 
-const functions = ["portal", "firmfiles", "notify", "purge", "line-webhook"];
+const functions = ["portal", "firmfiles", "notify", "purge", "line-webhook", "vault"];
 for (const name of functions) expectFile(`supabase/functions/${name}/index.ts`);
 expectFile("supabase/config.toml");
 expectFile(".env.example");
@@ -41,7 +43,7 @@ expectFile(".github/workflows/deploy-backend.yml");
 
 if (existsSync(join(root, "supabase", "config.toml"))) {
   const config = readFileSync(join(root, "supabase", "config.toml"), "utf8");
-  const expectedJwt = { portal: false, "line-webhook": false, purge: false, firmfiles: true, notify: true };
+  const expectedJwt = { portal: false, "line-webhook": false, purge: false, firmfiles: true, notify: true, vault: true };
   for (const [name, value] of Object.entries(expectedJwt)) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const section = new RegExp(`\\[functions\\.${escaped}\\]([\\s\\S]*?)(?=\\n\\[|$)`).exec(config)?.[1] || "";
