@@ -307,3 +307,116 @@ describe("vault restored_from migration", () => {
     expect(sql2).not.toMatch(/create function/i);
   });
 });
+
+// ---------------------------------------------------------------------
+// 20261217000100_vault_merge.sql — merge_base / content_base on revisions.
+// vault_commit gains p_merge_base and p_content_base (both default null);
+// the 7-argument signature is dropped (no overload), the body is the
+// 20261215000200 body plus three checks, grants match.
+// ---------------------------------------------------------------------
+const FILE3 = "supabase/migrations/20261217000100_vault_merge.sql";
+const path3 = resolve(process.cwd(), FILE3);
+const raw3 = existsSync(path3) ? readFileSync(path3, "utf8") : "";
+const sql3 = raw3.replace(/--[^\n]*/g, "");
+const fns3 = new Map();
+for (const m of sql3.matchAll(
+  /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?(\w+)\s*\(([^)]*)\)([\s\S]*?)\bas\s+\$\$([\s\S]*?)\$\$\s*;/gi,
+)) {
+  fns3.set(m[1], { args: m[2], header: m[3], body: m[4] });
+}
+const SIG7 = "vault_commit\\(uuid, bigint, bigint, int, text, text, bigint\\)";
+const SIG9 = "vault_commit\\(uuid, bigint, bigint, int, text, text, bigint, bigint, bigint\\)";
+const MERGE_RANGE =
+  /if\s+p_merge_base\s+is\s+not\s+null\s+and\s*\(\s*p_merge_base\s*<\s*1\s+or\s+p_merge_base\s*>\s*v_head\s*\)\s+then\s+raise\s+exception\s+'vault_bad_merge_base'\s*;\s*end\s+if\s*;/i;
+const MERGE_EXCL =
+  /if\s+p_merge_base\s+is\s+not\s+null\s+and\s+p_restored_from\s+is\s+not\s+null\s+then\s+raise\s+exception\s+'vault_bad_merge_base'\s*;\s*end\s+if\s*;/i;
+const CONTENT_RANGE =
+  /if\s+p_content_base\s+is\s+not\s+null\s+and\s*\(\s*p_content_base\s*<\s*0\s+or\s+p_content_base\s*>\s*v_head\s*\)\s+then\s+raise\s+exception\s+'vault_bad_content_base'\s*;\s*end\s+if\s*;/i;
+
+describe("vault merge migration", () => {
+  it("exists and creates no tables or policies", () => {
+    expect(existsSync(path3)).toBe(true);
+    expect(sql3).not.toMatch(/create table/i);
+    expect(sql3).not.toMatch(/create policy/i);
+  });
+
+  it("adds merge_base and content_base bigint columns (re-runnable)", () => {
+    expect(sql3).toMatch(/alter table vault_revisions add column if not exists merge_base bigint;/i);
+    expect(sql3).toMatch(/alter table vault_revisions add column if not exists content_base bigint;/i);
+  });
+
+  it("drops the 7-argument vault_commit before creating the new one (no overload remains)", () => {
+    const drop = sql3.search(new RegExp(`drop function if exists ${SIG7};`, "i"));
+    const create = sql3.search(/create\s+(?:or\s+replace\s+)?function\s+vault_commit\s*\(/i);
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(create).toBeGreaterThan(drop);
+    expect([...fns3.keys()]).toEqual(["vault_commit"]);
+  });
+
+  it("takes p_merge_base and p_content_base bigint default null as parameters 8 and 9", () => {
+    const args = (fns3.get("vault_commit")?.args || "").split(",").map((a) => squash(a));
+    expect(args).toHaveLength(9);
+    expect(args[7]).toMatch(/^p_merge_base bigint default null$/i);
+    expect(args[8]).toMatch(/^p_content_base bigint default null$/i);
+    const prev = (fns2.get("vault_commit")?.args || "").split(",").map((a) => squash(a));
+    expect(args.slice(0, 7)).toEqual(prev);
+  });
+
+  it("is security definer with a fixed search_path and the approved guard first", () => {
+    const f = fns3.get("vault_commit");
+    expect(f).toBeTruthy();
+    expect(f.header).toMatch(/returns jsonb language plpgsql security definer/i);
+    expect(f.header).not.toMatch(/security invoker/i);
+    expect(f.header).toMatch(/set search_path\s*=\s*public\s*,\s*pg_temp\s*$/i);
+    const begin = f.body.search(/\bbegin\b/i);
+    expect(f.body.slice(begin + 5).trimStart()).toMatch(new RegExp("^" + GUARD.source, "i"));
+  });
+
+  it("validates merge_base, the merge/restore exclusion and content_base after the restored_from check", () => {
+    const body = fns3.get("vault_commit")?.body || "";
+    const restored = body.search(RANGE);
+    const mr = body.search(MERGE_RANGE);
+    const ex = body.search(MERGE_EXCL);
+    const cr = body.search(CONTENT_RANGE);
+    expect(restored).toBeGreaterThanOrEqual(0);
+    expect(mr).toBeGreaterThan(restored);
+    expect(ex).toBeGreaterThan(restored);
+    expect(cr).toBeGreaterThan(restored);
+    // All checks sit before the CAS comparison.
+    const cas = body.search(/if v_head <> p_base_rev/i);
+    expect(Math.max(mr, ex, cr)).toBeLessThan(cas);
+  });
+
+  it("stores both values in the new columns", () => {
+    const body = fns3.get("vault_commit")?.body || "";
+    expect(body).toMatch(
+      /insert into vault_revisions\s*\([^)]*\bmerge_base\s*,\s*content_base\s*\)\s*values\s*\([^;]*\bp_merge_base\s*,\s*p_content_base\s*\)\s*;/i,
+    );
+  });
+
+  it("keeps the previous body otherwise identical (checks, lock order, CAS, lease)", () => {
+    const prevBody = fns2.get("vault_commit")?.body || "";
+    const newBody = (fns3.get("vault_commit")?.body || "")
+      .replace(MERGE_RANGE, "")
+      .replace(MERGE_EXCL, "")
+      .replace(CONTENT_RANGE, "")
+      .replace(/,\s*merge_base\s*,\s*content_base\s*\)/i, ")")
+      .replace(/,\s*p_merge_base\s*,\s*p_content_base\s*\)/i, ")");
+    expect(prevBody).not.toBe("");
+    expect(squash(newBody)).toBe(squash(prevBody));
+  });
+
+  it("re-applies the original grants on the new signature and nothing wider", () => {
+    expect(sql3).toMatch(new RegExp(`revoke all on function ${SIG9} from public, anon, service_role;`, "i"));
+    expect(sql3).toMatch(new RegExp(`grant execute on function ${SIG9} to authenticated;`, "i"));
+    expect(sql3).not.toMatch(/grant[^;]*\bto\b[^;]*\b(anon|service_role|public)\b/i);
+    expect(sql3.match(/\bgrant\b/gi) || []).toHaveLength(1);
+  });
+
+  it("is safe to re-run", () => {
+    expect(sql3).toMatch(/drop function if exists/i);
+    expect(sql3).toMatch(/add column if not exists/i);
+    expect(sql3).toMatch(/create or replace function vault_commit/i);
+    expect(sql3).not.toMatch(/create function/i);
+  });
+});

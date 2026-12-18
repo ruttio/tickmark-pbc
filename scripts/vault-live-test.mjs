@@ -267,6 +267,56 @@ await check("six-arg-commit-still-works", async () => {
   assert(rows?.length === 1 && rows[0].restored_from === null, `normal commit must store null: ${JSON.stringify(rows)}`);
 });
 
+// 20261217000100_vault_merge.sql : vault_commit(…, p_merge_base, p_content_base)
+await check("commit-old-args", async () => {
+  // The exact 6 named arguments app 0.5.0 sends: both new columns stay null.
+  const { data, error } = await commit(A.sb, dA1, head);
+  if (error) throw new Error(`old-args vault_commit: ${error.message}`);
+  assert(data?.ok === true && data.rev === head + 1, `old-args commit: ${JSON.stringify(data)}`);
+  head = data.rev;
+  const { data: rows } = await A.sb.from("vault_revisions").select("merge_base,content_base").eq("rev", head);
+  assert(rows?.length === 1 && rows[0].merge_base === null && rows[0].content_base === null, `new columns must be null: ${JSON.stringify(rows)}`);
+});
+
+await check("merge-base-recorded", async () => {
+  const args = (extra) => ({
+    p_device: dA1, p_base_rev: head, p_size: 1, p_min_reader: 1, p_app_version: "live-test", p_pending: pending(), ...extra,
+  });
+  const { data, error } = await A.sb.rpc("vault_commit", args({ p_merge_base: head - 1 }));
+  if (error) throw new Error(error.message);
+  assert(data?.ok === true && data.rev === head + 1, `merge commit: ${JSON.stringify(data)}`);
+  const mb = head - 1;
+  head = data.rev;
+  const { data: rows } = await A.sb.from("vault_revisions").select("merge_base,restored_from").eq("rev", head);
+  assert(rows?.length === 1 && rows[0].merge_base === mb && rows[0].restored_from === null, `merge_base not stored: ${JSON.stringify(rows)}`);
+  for (const bad of [0, head + 1]) {
+    const msg = await rpcError(A.sb, "vault_commit", args({ p_merge_base: bad }));
+    assert(msg.includes("vault_bad_merge_base"), `p_merge_base ${bad}: expected vault_bad_merge_base, got "${msg}"`);
+  }
+  const both = await rpcError(A.sb, "vault_commit", args({ p_merge_base: head - 1, p_restored_from: head - 1 }));
+  assert(both.includes("vault_bad_merge_base"), `merge_base with restored_from: expected vault_bad_merge_base, got "${both}"`);
+  const s = await rpc(A.sb, "vault_status", { p_device: dA1 });
+  assert(s.head_rev === head, "a rejected merge commit must not move the head");
+});
+
+await check("content-base-recorded", async () => {
+  const args = (extra) => ({
+    p_device: dA1, p_base_rev: head, p_size: 1, p_min_reader: 1, p_app_version: "live-test", p_pending: pending(), ...extra,
+  });
+  const { data, error } = await A.sb.rpc("vault_commit", args({ p_content_base: 0 }));
+  if (error) throw new Error(error.message);
+  assert(data?.ok === true && data.rev === head + 1, `content_base 0 commit: ${JSON.stringify(data)}`);
+  head = data.rev;
+  const { data: rows } = await A.sb.from("vault_revisions").select("merge_base,content_base").eq("rev", head);
+  assert(rows?.length === 1 && rows[0].content_base === 0 && rows[0].merge_base === null, `content_base not stored: ${JSON.stringify(rows)}`);
+  for (const bad of [-1, head + 1]) {
+    const msg = await rpcError(A.sb, "vault_commit", args({ p_content_base: bad }));
+    assert(msg.includes("vault_bad_content_base"), `p_content_base ${bad}: expected vault_bad_content_base, got "${msg}"`);
+  }
+  const s = await rpc(A.sb, "vault_status", { p_device: dA1 });
+  assert(s.head_rev === head, "a rejected commit must not move the head");
+});
+
 await check("commit-grants-unchanged", async () => {
   // authenticated may execute (above); anon may not — neither signature form.
   const anon = client();

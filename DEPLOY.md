@@ -169,7 +169,7 @@ and touches nothing.
    401. A signed-in user whose `profiles.approved` is false gets
    `403 {"error":"not_allowed"}`.
 
-Gnosis builds with vault sync need BOTH vault migrations (20261215000100, 20261215000200) on the target project before the Gnosis tag is pushed.
+Gnosis builds with vault sync need all three vault migrations (20261215000100, 20261215000200, 20261217000100) on the target project before the Gnosis tag is pushed; 20261217000100 (merge_base/content_base) must be on production before any Gnosis release that can merge work from two machines.
 
 **Rules (do not break):**
 - `purge` and any orphan sweep must never touch a bucket other than `pbc`.
