@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { dateOnlyKey, isPastDueDate, localDateKey } from "../lib/dateUtils.js";
+import { dateOnlyKey, isItemOverdue, isPastDueDate, localDateKey } from "../lib/dateUtils.js";
+
+describe("isItemOverdue", () => {
+  const noon = new Date(2026, 6, 14, 12).getTime();
+  it("is true only for an outstanding item past its due date", () => {
+    expect(isItemOverdue("outstanding", "2026-07-13", noon)).toBe(true);
+    expect(isItemOverdue("outstanding", "2026-07-14", noon)).toBe(false);
+    expect(isItemOverdue("outstanding", null, noon)).toBe(false);
+    for (const s of ["submitted", "review", "returned", "reopened", "accepted"]) {
+      expect(isItemOverdue(s, "2026-07-13", noon)).toBe(false);
+    }
+  });
+});
 
 describe("date-only due dates", () => {
   const noonInBangkok = new Date(2026, 6, 14, 12).getTime();

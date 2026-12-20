@@ -25,7 +25,7 @@ const AGE_BUCKETS = [
 const AGE_MODES = [
   { key: "requested", label: "ตั้งแต่ขอ", rule: "งานที่ยังไม่ตรวจรับ (ไม่นับที่เก็บเข้าคลัง) · นับอายุจาก “ขอเอกสาร” ถึงเวลาออกรายงาน" },
   { key: "waiting", label: "รอเราตรวจ", rule: "งานสถานะ submitted/review · นับอายุจาก “อัปโหลดล่าสุด” ถึงเวลาออกรายงาน" },
-  { key: "overdue", label: "เกินกำหนด", rule: "งานที่ยังไม่ตรวจรับและกำหนดส่งผ่านมาแล้ว · นับจำนวนวันที่เลยกำหนด" },
+  { key: "overdue", label: "เกินกำหนด", rule: "งานที่ลูกค้ายังไม่ได้ส่งและกำหนดส่งผ่านมาแล้ว · นับจำนวนวันที่เลยกำหนด" },
 ];
 const TIMING_BINS = [
   { key: "e22", label: "≥22 วัน", test: (d) => d >= 22 },
@@ -135,7 +135,7 @@ export function recompute(evidence) {
   const agingRows = {
     requested: live.filter((i) => i.status !== "accepted" && i.requestedAt).map((i) => ({ item: i, days: ageDays(i.requestedAt) })),
     waiting: live.filter((i) => ["submitted", "review"].includes(i.status) && i.lastSubmit).map((i) => ({ item: i, days: ageDays(i.lastSubmit) })),
-    overdue: live.filter((i) => i.status !== "accepted" && i.dueDate && i.dueDate < today).map((i) => ({ item: i, days: ageDays(`${i.dueDate}T00:00:00Z`) })),
+    overdue: live.filter((i) => i.status === "outstanding" && i.dueDate && i.dueDate < today).map((i) => ({ item: i, days: ageDays(`${i.dueDate}T00:00:00Z`) })),
   };
   const aging = {};
   for (const [mode, rows] of Object.entries(agingRows)) {

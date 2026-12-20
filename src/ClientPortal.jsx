@@ -25,7 +25,7 @@ import { CommentThread } from "./CommentThread.jsx";
 import { ALLOWED_EXT, fileError } from "./uploadRules.js";
 import { compressImage } from "./imageCompress.js";
 import { Icon } from "./icons.jsx";
-import { isPastDueDate } from "../lib/dateUtils.js";
+import { isItemOverdue } from "../lib/dateUtils.js";
 import { useBackNav } from "./useBackNav.js";
 import { useEscape } from "./useEsc.js";
 import { t } from "./clientI18n.js";
@@ -64,7 +64,7 @@ const fmtDate = (ts, lang) =>
 const fmtSize = (b) =>
   b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB"
     : b < 1073741824 ? (b / 1048576).toFixed(1) + " MB" : (b / 1073741824).toFixed(2) + " GB";
-const isOverdue = (it) => it.status !== "accepted" && isPastDueDate(it.dueDate);
+const isOverdue = (it) => isItemOverdue(it.status, it.dueDate);
 const fileExt = (name, lang) => (name.includes(".") ? name.split(".").pop().slice(0, 4).toUpperCase() : t(lang, "file.noExt"));
 
 // `accept` for the upload <input>, derived from uploadRules.js's ALLOWED_EXT

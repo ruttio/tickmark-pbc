@@ -146,6 +146,13 @@ describe("small pure helpers", () => {
     expect(isOverdue({ status: "outstanding", dueDate: tomorrow }, now)).toBe(false);
     expect(isOverdue({ status: "outstanding", dueDate: null })).toBeFalsy();
   });
+  it("isOverdue only while the client has uploaded nothing (outstanding)", () => {
+    const now = new Date(2026, 6, 14, 12).getTime();
+    const yesterday = new Date("2026-07-13").getTime();
+    for (const status of ["submitted", "review", "returned", "reopened", "accepted"]) {
+      expect(isOverdue({ status, dueDate: yesterday }, now)).toBe(false);
+    }
+  });
   it("onlyDigits / groupDigits", () => {
     expect(onlyDigits("12ab34-56")).toBe("123456");
     expect(onlyDigits("1".repeat(30))).toHaveLength(16);

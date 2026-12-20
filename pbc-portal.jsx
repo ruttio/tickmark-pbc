@@ -8,7 +8,7 @@ import { FilePreviewModal, isPreviewable } from "./src/FilePreview.jsx";
 import { CommentThread } from "./src/CommentThread.jsx";
 import { Analytics } from "./src/Analytics.jsx";
 import { Icon } from "./src/icons.jsx";
-import { isPastDueDate } from "./lib/dateUtils.js";
+import { isItemOverdue } from "./lib/dateUtils.js";
 import { computeReorder } from "./lib/reorder.js";
 import { zipEntryPath, uniquePath, zipFileName } from "./lib/zipLayout.js";
 import ReorderList from "./src/ReorderList.jsx";
@@ -293,7 +293,7 @@ export function fmtSize(bytes) {
   return (bytes / 1073741824).toFixed(2) + " GB";
 }
 export function isOverdue(item, now = Date.now()) {
-  return item.status !== "accepted" && isPastDueDate(item.dueDate, now);
+  return isItemOverdue(item.status, item.dueDate, now);
 }
 function buildItems(template, baseDue) {
   const items = [];
@@ -2055,7 +2055,7 @@ function FirmDashboard({ dash, notifs, followups, storage, bucketUsage, analytic
         g.count++; reviewBy.set(it.engagementId, g);
       }
       if (it.dueDate == null) return;
-      if (it.dueDate < now) overdue.push({ ...row, days: Math.max(1, Math.floor((now - it.dueDate) / DAY)) });
+      if (it.dueDate < now) { if (it.status === "outstanding") overdue.push({ ...row, days: Math.max(1, Math.floor((now - it.dueDate) / DAY)) }); }
       else if (it.dueDate - now <= SOON) soon.push({ ...row, days: Math.max(1, Math.ceil((it.dueDate - now) / DAY)) });
     });
     overdue.sort((a, b) => b.days - a.days);

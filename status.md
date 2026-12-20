@@ -1,11 +1,12 @@
 # Project status
 
-_Last updated: 2026-12-15. Keep this file short: edit in place, drop lines that are no longer true._
+_Last updated: 2026-12-20. Keep this file short: edit in place, drop lines that are no longer true._
 
 ## Where things stand
-`main` is in sync with `origin/main` at `ed340de` (pushed 2026-12-15; Cloudflare deploy not checked). Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
+`origin/main` is at `c4224b6` (Gnosis vault backend, merged from the `vault` branch); local `main` is one commit ahead with the overdue fix, not pushed. Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
 
 ## Recently shipped (newest first)
+- Overdue rule (committed 2026-12-20, not pushed): "Overdue" only for an item still `outstanding` (client sent nothing) past its due date; submitted / review / returned / reopened always show their real status. One helper `isItemOverdue` in `lib/dateUtils.js` drives the firm list badge, client chip, dashboard counts, follow-ups and analytics aging. Not checked in the browser (needs a firm login).
 - `56dbb72` Firm sign-out uses `scope: "local"`, so signing out on the web no longer kills the Gnosis desktop session. Verified in a clean checkout (`npm run verify` 162/162, vite build OK).
 - `d0db9fe` Zip export is named `PBC_<company>_<phase>_<ทั้งหมด|เฉพาะที่ยังไม่ได้โหลด>.zip` (`lib/zipLayout.js`).
 - `c418a68` Zip export: entry names capped under Windows Explorer's limit, de-duplicated; category folders numbered `01_…` and files by position in the category, matching the portal.
@@ -14,7 +15,7 @@ _Last updated: 2026-12-15. Keep this file short: edit in place, drop lines that 
 - `c4759bd`/`b3806f9` "Add phase" no longer crashes when phases already exist (`nextPeriodEnd` got an Invalid Date).
 - `a041d17` Long item titles wrap instead of overflowing the firm item list (`.nv-work` grid column is `minmax(0,1fr)`).
 
-## Per-user "downloaded" state — pushed in `ed340de`; migration applied by the deploy-backend workflow (check the run is green)
+## Per-user "downloaded" state — pushed in `ed340de`; migration applied to production by deploy-backend (run green, 2026-12-15, `6c7469f`)
 "ยังไม่ได้โหลด" used one shared column (`item_files.firm_downloaded_at`), so after staff A zipped everything, staff B's "only new" zip was empty. Now each firm user has own rows in `item_file_downloads` (migration `20261215000000_per_user_file_downloads.sql`, RLS = own rows only). Touched: `lib/portalApi.js` (`mapFile`, `markFilesDownloaded`, the three `item_files(*, item_file_downloads(downloaded_at))` selects, dashboard `unsavedFiles`), tests `test/firmapi-downloads.test.js` + a case in `test/portalapi.test.js`. `npm run verify` 173/173. `firm_downloaded_at` is still stamped (analytics first-view). No backfill: every user sees old files as "not downloaded" once.
 - **Deploy order lesson:** the frontend went live before the migration and the firm item list showed "Could not find a relationship between item_files and item_file_downloads". The backend workflow had failed because `supabase db push` needs `--yes` in CI (fixed). A migration that a new select depends on must be live before the frontend push.
 - Not tested against a real Supabase (embed + RLS + upsert); try with two firm accounts on one portal.
