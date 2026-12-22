@@ -17,6 +17,14 @@ const S = {
   theirs: { background: "#F1F5F9", color: "#0F172A", borderBottomLeftRadius: 3 },
   meta: { fontSize: 10.5, color: "#64748B", marginBottom: 2, fontWeight: 600 },
   body: { whiteSpace: "pre-wrap", wordBreak: "break-word" },
+  metaRow: { display: "flex", alignItems: "baseline", gap: 10 },
+  del: {
+    marginLeft: "auto", border: 0, background: "none", padding: 0, fontSize: 10.5, fontWeight: 600,
+    color: "#64748B", cursor: "pointer", fontFamily: "inherit",
+  },
+  delBar: { display: "flex", gap: 12, alignItems: "center", marginTop: 6, paddingTop: 6, borderTop: "1px solid rgba(15,23,42,.08)", fontSize: 11.5 },
+  delAsk: { color: "#64748B", marginRight: "auto" },
+  delBtn: { border: 0, background: "none", padding: 0, fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", color: "#64748B" },
   inputRow: { display: "flex", gap: 8, marginTop: 10, alignItems: "flex-end" },
   input: {
     flex: 1, resize: "none", border: "1px solid #E5E7EB", borderRadius: 10, padding: "9px 11px",
@@ -33,15 +41,27 @@ const S = {
 // defaults to Thai, which is what every firm-side caller wants.
 const TX = {
   th: { loading: "กำลังโหลด…", empty: "ยังไม่มีความคิดเห็น — เริ่มพูดคุยเกี่ยวกับรายการนี้ได้เลย",
-    firm: "สำนักงาน", client: "ลูกค้า", placeholder: "พิมพ์ข้อความ… (Enter เพื่อส่ง)", send: "ส่ง" },
+    firm: "สำนักงาน", client: "ลูกค้า", placeholder: "พิมพ์ข้อความ… (Enter เพื่อส่ง)", send: "ส่ง",
+    del: "ลบ", delAsk: "ลบข้อความนี้? ลูกค้าจะไม่เห็นอีก", delYes: "ลบ", delNo: "ยกเลิก", deleting: "กำลังลบ…" },
   en: { loading: "Loading…", empty: "No comments yet — start the conversation about this item.",
-    firm: "Firm", client: "Client", placeholder: "Type a message… (Enter to send)", send: "Send" },
+    firm: "Firm", client: "Client", placeholder: "Type a message… (Enter to send)", send: "Send",
+    del: "Delete", delAsk: "Delete this message? The client will no longer see it.", delYes: "Delete", delNo: "Cancel", deleting: "Deleting…" },
 };
 
 // comments: [{ id, by:'Firm'|'Client', author, body, at }] · meSide: which side "I" am.
-export function CommentThread({ comments = [], onSend, busy, meSide = "Firm", loading, lang = "th" }) {
+// onDelete(id) (optional, firm side only) puts "ลบ" on the firm's own messages,
+// confirmed inline (no window.confirm: embedded webviews don't support it).
+// Client messages never get it.
+export function CommentThread({ comments = [], onSend, onDelete, busy, meSide = "Firm", loading, lang = "th" }) {
   const tx = TX[lang] || TX.th;
   const [draft, setDraft] = useState("");
+  const [askId, setAskId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const canDelete = (c) => !!onDelete && meSide === "Firm" && c.by === "Firm";
+  const doDelete = async (id) => {
+    setDeletingId(id);
+    try { await onDelete(id); } finally { setDeletingId(null); setAskId(null); }
+  };
   const send = () => {
     const t = draft.trim();
     if (!t || busy) return;
@@ -62,8 +82,27 @@ export function CommentThread({ comments = [], onSend, busy, meSide = "Firm", lo
             return (
               <div key={c.id} style={{ ...S.row, justifyContent: mine ? "flex-end" : "flex-start" }}>
                 <div style={{ ...S.bubble, ...(mine ? S.mine : S.theirs) }}>
-                  <div style={S.meta}>{who} · {fmtWhen(c.at)}</div>
+                  <div style={{ ...S.meta, ...S.metaRow }}>
+                    <span>{who} · {fmtWhen(c.at)}</span>
+                    {canDelete(c) && askId !== c.id && (
+                      <button type="button" style={S.del} disabled={!!deletingId}
+                        onClick={() => setAskId(c.id)}>{tx.del}</button>
+                    )}
+                  </div>
                   <div style={S.body}>{c.body}</div>
+                  {askId === c.id && (
+                    <div style={S.delBar}>
+                      {deletingId === c.id ? (
+                        <span style={S.delAsk}>{tx.deleting}</span>
+                      ) : (
+                        <>
+                          <span style={S.delAsk}>{tx.delAsk}</span>
+                          <button type="button" style={S.delBtn} onClick={() => setAskId(null)}>{tx.delNo}</button>
+                          <button type="button" style={{ ...S.delBtn, color: "#EF4444" }} onClick={() => doDelete(c.id)}>{tx.delYes}</button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

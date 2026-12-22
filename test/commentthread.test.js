@@ -34,4 +34,15 @@ describe("CommentThread", () => {
     expect(out).toContain("<textarea");
     expect(out).toContain("ส่ง");
   });
+
+  const delButtons = (out) => (out.match(/>ลบ<\/button>/g) || []).length;
+
+  it("offers delete on the firm's own messages only, never on the client's", () => {
+    expect(delButtons(render({ comments, meSide: "Firm", onDelete() {} }))).toBe(1);
+  });
+
+  it("shows no delete without onDelete, or on the client side", () => {
+    expect(delButtons(render({ comments, meSide: "Firm" }))).toBe(0);
+    expect(delButtons(render({ comments, meSide: "Client", onDelete() {} }))).toBe(0);
+  });
 });

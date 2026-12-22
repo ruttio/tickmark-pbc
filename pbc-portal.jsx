@@ -1529,6 +1529,7 @@ export default function App() {
           onPreviewUrl={(f) => firmApi.signedDownloadUrl(f.storagePath, { inline: true, contentType: f.type })}
           onListComments={(itemId) => firmApi.listComments(itemId)}
           onAddComment={(itemId, body) => firmApi.addComment(itemId, eng.id, body)}
+          onDeleteComment={(commentId) => firmApi.deleteComment(commentId)}
           onUpdateItem={updateItem} onReturn={returnItem}
           onUploadSample={uploadSample} onRemoveSample={removeSample}
           canDelete={eng.myRole === "owner" || eng.myCanDelete} />
@@ -1543,7 +1544,8 @@ export default function App() {
           onDeliver={deliverDeliverable} onDelete={deleteDeliverable} onDownload={downloadDeliverableFile}
           onPreviewUrl={(f) => firmApi.signedDownloadUrl(f.storagePath, { inline: true, contentType: f.type })}
           onListComments={(id) => firmApi.listDeliverableComments(id)}
-          onAddComment={(id, body) => firmApi.addDeliverableComment(id, eng.id, body)} />
+          onAddComment={(id, body) => firmApi.addDeliverableComment(id, eng.id, body)}
+          onDeleteComment={(commentId) => firmApi.deleteDeliverableComment(commentId)} />
       )}
 
       {/* Modals */}
@@ -2852,7 +2854,7 @@ function PortalSettingsModal({ eng, onClose, onSavePasscode, onSaveRetention, on
   );
 }
 
-function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment, onSaveNote, onUpdateItem, onReturn, onUploadSample, onRemoveSample, canDelete, busy }) {
+function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment, onDeleteComment, onSaveNote, onUpdateItem, onReturn, onUploadSample, onRemoveSample, canDelete, busy }) {
   useEscape(true, onClose);
   const fileRef = useRef(null);
   const sampleRef = useRef(null);
@@ -2884,6 +2886,11 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
     try { await onAddComment(item.id, body); setComments(await onListComments(item.id)); }
     catch (e) { setCommentErr(e?.message || "ส่งความคิดเห็นไม่สำเร็จ"); }
     finally { setSendingC(false); }
+  };
+  const deleteComment = async (commentId) => {
+    setCommentErr("");
+    try { await onDeleteComment(commentId); setComments((cs) => cs.filter((c) => c.id !== commentId)); }
+    catch (e) { setCommentErr(e?.message || "ลบข้อความไม่สำเร็จ"); }
   };
   const [note, setNote] = useState(item.note || "");
   const [reason, setReason] = useState("");
@@ -3008,7 +3015,7 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
         {onListComments && (
           <div className="tk-block">
             <p className="tk-block-h"><Icon name="chat" size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />การสนทนา · ลูกค้าเห็นได้</p>
-            <CommentThread comments={comments} onSend={sendComment} busy={sendingC} loading={loadingC} meSide="Firm" />
+            <CommentThread comments={comments} onSend={sendComment} onDelete={onDeleteComment ? deleteComment : undefined} busy={sendingC} loading={loadingC} meSide="Firm" />
             {commentErr && <p className="tk-muted" style={{ color: "#EF4444", marginTop: 6 }}>{commentErr}</p>}
           </div>
         )}
@@ -3084,7 +3091,7 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
 // `d.kind === "sample"` (audit portals): an example document for the client —
 // free-text category (suggested from the phase's request categories), no due
 // date, no acknowledge step; otherwise the same create -> attach -> send flow.
-function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, onUpload, onRemoveFile, onDeliver, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment }) {
+function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, onUpload, onRemoveFile, onDeliver, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment, onDeleteComment }) {
   useEscape(true, onClose);
   const sample = d.kind === "sample";
   const fileRef = useRef(null);
@@ -3136,6 +3143,11 @@ function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, o
     try { await onAddComment(d.id, body); setComments(await onListComments(d.id)); }
     catch (e) { setCommentErr(e?.message || "ส่งความคิดเห็นไม่สำเร็จ"); }
     finally { setSendingC(false); }
+  };
+  const deleteComment = async (commentId) => {
+    setCommentErr("");
+    try { await onDeleteComment(commentId); setComments((cs) => cs.filter((c) => c.id !== commentId)); }
+    catch (e) { setCommentErr(e?.message || "ลบข้อความไม่สำเร็จ"); }
   };
 
   return (
@@ -3257,7 +3269,7 @@ function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, o
         {onListComments && (
           <div className="tk-block">
             <p className="tk-block-h"><Icon name="chat" size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />การสนทนา · ลูกค้าเห็นได้</p>
-            <CommentThread comments={comments} onSend={sendComment} busy={sendingC} loading={loadingC} meSide="Firm" />
+            <CommentThread comments={comments} onSend={sendComment} onDelete={onDeleteComment ? deleteComment : undefined} busy={sendingC} loading={loadingC} meSide="Firm" />
             {commentErr && <p className="tk-muted" style={{ color: "#EF4444", marginTop: 6 }}>{commentErr}</p>}
           </div>
         )}
