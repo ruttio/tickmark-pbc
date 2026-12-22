@@ -47,6 +47,7 @@ export const DICT = {
   /* ---- requests / deliverables segment + period switcher ---- */
   "view.requests": { th: "เอกสารที่ต้องส่ง", en: "Documents to submit" },
   "view.deliverables": { th: "งานส่งมอบ", en: "Deliverables" },
+  "view.samples": { th: "ตัวอย่างเอกสาร", en: "Sample documents" },
   "period.select": { th: "เลือกงวด", en: "Select period" },
   "period.closedTag": { th: "ปิดงวด", en: "Closed" },
   "period.closedOpt": { th: "ปิดแล้ว", en: "Closed" },
@@ -109,6 +110,19 @@ export const DICT = {
   "deliv.emptySub": {
     th: "เมื่อสำนักงานส่งเอกสารหรือรายงานให้ จะแสดงไว้ที่นี่",
     en: "When the firm sends documents or a report, they will appear here.",
+  },
+  /* sample documents (audit portals): examples the firm shares to download */
+  "sample.emptyTitle": { th: "ยังไม่มีตัวอย่างเอกสารในขั้นนี้", en: "No sample documents here yet." },
+  "sample.emptySub": {
+    th: "เมื่อสำนักงานแนบตัวอย่างเอกสารให้ จะแสดงไว้ที่นี่ให้ดาวน์โหลดไปใช้เป็นแนวทาง",
+    en: "When the firm shares a sample document, it will appear here for you to download and use as a guide.",
+  },
+  "sample.chipNew": { th: "● ยังไม่ได้เปิด", en: "● Not yet opened" },
+  "sample.chipOpened": { th: "✓ เปิดดูแล้ว", en: "✓ Opened" },
+  "sample.sharedOn": { th: "แชร์เมื่อ {date}", en: "Shared on {date}" },
+  "sample.hint": {
+    th: "ใช้เป็นแนวทางจัดทำเอกสารของคุณ แล้วอัปโหลดกลับในแท็บ “เอกสารที่ต้องส่ง”",
+    en: "Use it as a guide to prepare your own document, then upload it under “Documents to submit”.",
   },
   "deliv.new": { th: "ใหม่", en: "New" },
   "deliv.revisionTag": { th: "ฉบับแก้ไขที่ {n}", en: "Revision {n}" },

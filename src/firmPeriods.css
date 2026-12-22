@@ -12,7 +12,11 @@
    ===================================================================== */
 
 /* ---- segment toggle: request items (from client) vs deliverables (to client) */
-.nv-dseg{margin:2px 0 16px}
+.nv-dseg{margin:2px 0 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+/* Audit phases: quiet text link that switches this phase's sample-document tab off. */
+.nv-samples-off{background:none;border:0;padding:2px 0;font:600 11.5px 'Inter','IBM Plex Sans Thai',sans-serif;color:var(--ink-soft);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.nv-samples-off:hover{color:var(--ink)}
+.nv-samples-off:disabled,.nv-addphase:disabled{opacity:.5;cursor:default}
 .nv-seg-ct{margin-left:7px;font:600 11px 'Inter',sans-serif;opacity:.65}
 .nv-seg-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:6px;border-radius:10px;background:var(--rust);color:var(--card-white);font:700 10px 'Inter',sans-serif;vertical-align:middle}
 

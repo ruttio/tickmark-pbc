@@ -59,6 +59,19 @@ const DELIVERABLE_STATUS = {
   revision_requested: { label: "ลูกค้าขอแก้ไข",   tone: "red"   },
 };
 const DELIVERABLE_DOT = { draft: "#64748B", delivered: "#3B82F6", acknowledged: "#12B39A", revision_requested: "#EF4444" };
+// The same surface carries two kinds of firm -> client file: a bookkeeping
+// portal's deliverables, and an audit phase's sample documents (examples the
+// client asked for because they don't have the document). Only words differ.
+// A sample has no acknowledge / revision-request step, so fewer statuses.
+const DELIVERABLE_WORDS = {
+  tab: "งานส่งมอบ", search: "ค้นหางานส่งมอบ…", create: "+ สร้างงานส่งมอบ", empty: "ยังไม่มีงานส่งมอบ — เริ่มจาก \"+ สร้างงานส่งมอบ\"",
+  statuses: Object.keys(DELIVERABLE_STATUS), foot: "Deliverables",
+};
+const SAMPLE_WORDS = {
+  tab: "ตัวอย่างเอกสาร", search: "ค้นหาตัวอย่างเอกสาร…", create: "+ เพิ่มตัวอย่างเอกสาร",
+  empty: "ยังไม่มีตัวอย่างเอกสารในเฟสนี้ — เริ่มจาก \"+ เพิ่มตัวอย่างเอกสาร\" แล้วแนบไฟล์ให้ลูกค้าดาวน์โหลด",
+  statuses: ["draft", "delivered"], foot: "Sample documents",
+};
 
 /* ---------- PBC template libraries (the "PBC function") ----------------- */
 const TEMPLATES = [
@@ -831,11 +844,15 @@ export default function App() {
   const deletePeriodMut = (id) => run(() => firmApi.deletePeriod(id), async () => { setOpenItem(null); setPeriodId(null); await reloadDetail(); });
 
   /* ---- deliverables: create, edit, attach files, release, delete ---- */
+  // In an audit portal the same machinery carries sample documents, each tied
+  // to the phase being viewed (that phase's switch is what lets the client see it).
   const createDeliverable = ({ category, title, note, dueDate }) =>
     run(async () => {
+      const sample = eng.cadence !== "monthly";
       const id = await firmApi.createDeliverable(eng.id, {
-        periodId: eng.cadence === "monthly" ? periodId : null,
+        periodId: eng.cadence === "monthly" || sample ? periodId : null,
         category, title, note, dueDate,
+        kind: sample ? "sample" : "deliverable",
       });
       setModal(null);
       await reloadDeliverables();
@@ -854,6 +871,9 @@ export default function App() {
   const downloadDeliverableFile = (f) =>
     run(async () => { const url = await firmApi.signedDownloadUrl(f.storagePath, { filename: f.name }); window.open(url, "_blank"); });
   const setCadence = (cadence) => run(() => firmApi.setCadence(eng.id, cadence), reloadDetail);
+  // Audit only: turn this phase's "ตัวอย่างเอกสาร" tab on/off (both sides).
+  const setPeriodSamples = (id, enabled) =>
+    run(() => firmApi.setPeriodSamples(id, enabled), async () => { if (!enabled) setSurface("items"); await reloadDetail(); });
   const removeSample = (f) => run(() => firmApi.removeSample(f.id, f.storagePath), reloadDetail);
 
   const setEngPasscode = (id, code) => run(() => firmApi.setPortalCode(id, code));
@@ -905,9 +925,11 @@ export default function App() {
       // returns have to be exportable in one action or they are effectively
       // trapped until they vanish. `onlyNew` is about the client's uploads the
       // firm hasn't collected yet, so it doesn't apply to the firm's own output.
+      // Sample documents (audit portals) are the firm's own templates, not part
+      // of the client's evidence, so they stay out of the archive.
       if (onlyNew) {
         files = files.filter((f) => !f.downloadedAt);
-      } else {
+      } else if (eng.cadence === "monthly") {
         files = files.concat(
           visibleDeliverables.flatMap((d) => d.files.map((f) => ({
             ...f,
@@ -965,6 +987,11 @@ export default function App() {
   /* ---- derived ---- */
   // The period currently being viewed (null for a portal with no periods yet).
   const activePeriod = useMemo(() => (eng?.periods || []).find((p) => p.id === periodId) || null, [eng, periodId]);
+  // Audit portals ('once' | 'phased') reuse the deliverables surface for sample
+  // documents, switched on per phase. `DW` holds the words that differ.
+  const audit = !!eng && eng.cadence !== "monthly";
+  const samplesOn = audit && !!activePeriod?.samplesEnabled;
+  const DW = audit ? SAMPLE_WORDS : DELIVERABLE_WORDS;
   // For a 'once' cadence portal (or before periods resolve) this is exactly
   // eng.items, unchanged — every item there already carries the engagement's
   // single period. For 'monthly' it's narrowed to the month being viewed, so
@@ -1013,9 +1040,13 @@ export default function App() {
   /* ---- deliverables: derived (period-filtered, category grouped, searched) ---- */
   // Ad-hoc deliverables (periodId null — not tied to any month) always show
   // alongside whichever month is being viewed, since they aren't "in" a period.
+  // An audit portal ('once' | 'phased') shows sample documents instead, and
+  // only the ones for the phase being viewed — each phase has its own switch.
   const visibleDeliverables = useMemo(() => {
-    const list = deliverables || [];
-    if (eng?.cadence !== "monthly" || !periodId) return list;
+    const audit = eng && eng.cadence !== "monthly";
+    const list = (deliverables || []).filter((d) => d.kind === (audit ? "sample" : "deliverable"));
+    if (audit) return periodId ? list.filter((d) => d.periodId === periodId) : list;
+    if (!periodId) return list;
     return list.filter((d) => d.periodId === periodId || d.periodId == null);
   }, [deliverables, eng, periodId]);
   // Everything sitting in this portal that the client cannot see yet: drafts,
@@ -1211,27 +1242,44 @@ export default function App() {
                 mental model of "two directions, one portal". Text only, no emoji:
                 PRODUCT.md's anti-references rule out emoji-as-personality in a
                 financial context, and icons.jsx exists for exactly this reason. */}
-            {eng.cadence === "monthly" && (
+            {/* Audit portals get the same toggle as "ตัวอย่างเอกสาร", but only for
+                a phase the firm has switched it on for — most phases need none. */}
+            {(eng.cadence === "monthly" || samplesOn) && (
               <div className="nv-dseg">
                 <div className="nv-seg">
                   <button className={surface === "items" ? "on" : ""} onClick={() => setSurface("items")}>
                     คำขอเอกสาร<span className="nv-seg-ct">{stats.total}</span>
                   </button>
                   <button className={surface === "deliverables" ? "on" : ""} onClick={() => setSurface("deliverables")}>
-                    งานส่งมอบ<span className="nv-seg-ct">{visibleDeliverables.length}</span>
+                    {DW.tab}<span className="nv-seg-ct">{visibleDeliverables.length}</span>
                     {pendingCount > 0 && (
                       <span className="nv-seg-badge" title="ยังไม่ได้ส่งให้ลูกค้า (ร่าง หรือมีไฟล์รุ่นใหม่ค้างอยู่)">{pendingCount}</span>
                     )}
                   </button>
                 </div>
+                {samplesOn && activePeriod && (
+                  <button type="button" className="nv-samples-off" disabled={busy}
+                    title="ซ่อนแท็ปตัวอย่างเอกสารของเฟสนี้จากลูกค้า (ไฟล์ยังอยู่ เปิดกลับได้ทุกเมื่อ)"
+                    onClick={() => setPeriodSamples(activePeriod.id, false)}>
+                    ปิดแท็ปนี้ในเฟสนี้
+                  </button>
+                )}
+              </div>
+            )}
+            {audit && !samplesOn && activePeriod && (
+              <div className="nv-dseg">
+                <button type="button" className="nv-addphase" disabled={busy}
+                  title="ให้ลูกค้าเห็นแท็ป “ตัวอย่างเอกสาร” ในเฟสนี้ แล้วอัปโหลดตัวอย่างให้ลูกค้าดาวน์โหลด"
+                  onClick={() => { setPeriodSamples(activePeriod.id, true); setSurface("deliverables"); }}>
+                  <Icon name="plus" size={12} style={{ verticalAlign: "-1px", marginRight: 4 }} />เปิดแท็ปตัวอย่างเอกสารในเฟสนี้
+                </button>
               </div>
             )}
 
-            {/* `|| cadence !== monthly` so switching a portal back to one-off
-                (or opening a 'once' portal while the toggle is still stuck on
-                deliverables from a previous one) can never strand the user on
-                a surface whose toggle is no longer rendered. */}
-            {surface === "items" || eng.cadence !== "monthly" ? (
+            {/* The second clause means switching a portal back to one-off, or a
+                phase whose sample tab was just switched off, can never strand
+                the user on a surface whose toggle is no longer rendered. */}
+            {surface === "items" || !(eng.cadence === "monthly" || samplesOn) ? (
               <>
                 {isMultiPeriod(eng.cadence) && activePeriod?.status === "closed" && (
                   <div className="nv-alert closed">
@@ -1391,9 +1439,9 @@ export default function App() {
               /* 📤 deliverables surface — the firm's output back to the client */
               <div className="nv-work">
                 <aside className="nv-aside">
-                  <div className="nv-isearch"><span>⌕</span><input value={dQ} onChange={(e) => setDQ(e.target.value)} placeholder="ค้นหางานส่งมอบ…" /></div>
+                  <div className="nv-isearch"><span>⌕</span><input value={dQ} onChange={(e) => setDQ(e.target.value)} placeholder={DW.search} /></div>
                   <MultiFilter label="สถานะ" placeholder={`ทุกสถานะ · ${visibleDeliverables.length}`} selected={dStatusSel} onChange={setDStatusSel}
-                    options={Object.keys(DELIVERABLE_STATUS).map((s) => ({
+                    options={DW.statuses.map((s) => ({
                       value: s, label: DELIVERABLE_STATUS[s].label,
                       count: visibleDeliverables.filter((d) => d.status === s).length, dot: DELIVERABLE_DOT[s],
                     }))} />
@@ -1405,14 +1453,14 @@ export default function App() {
 
                 <div>
                   <div className="nv-tools">
-                    <button className="nv-cta" onClick={() => setModal("createDeliverable")}>+ สร้างงานส่งมอบ</button>
+                    <button className="nv-cta" onClick={() => setModal("createDeliverable")}>{DW.create}</button>
                     {busy && <span className="nv-search-note">กำลังบันทึก…</span>}
                   </div>
 
                   {viewDeliverableGroups.length === 0 ? (
                     <div className="nv-list">
                       <div style={{ padding: "32px 16px", textAlign: "center", color: "#64748B", fontSize: 13 }}>
-                        {(deliverables || []).length === 0 ? "ยังไม่มีงานส่งมอบ — เริ่มจาก \"+ สร้างงานส่งมอบ\"" : "ไม่พบรายการที่ตรงกับตัวกรอง"}
+                        {visibleDeliverables.length === 0 ? DW.empty : "ไม่พบรายการที่ตรงกับตัวกรอง"}
                       </div>
                     </div>
                   ) : viewDeliverableGroups.map(([cat, list]) => (
@@ -1440,7 +1488,7 @@ export default function App() {
                                     {d.dueDate && <span className="due">กำหนด {fmtDate(d.dueDate)}</span>}
                                     {d.status !== "draft" && (
                                       <DeliveryTrail compact deliveredAt={d.deliveredAt} viewedAt={d.viewedAt}
-                                        acknowledgedAt={d.acknowledgedAt} revision={d.revision} status={d.status} />
+                                        acknowledgedAt={d.acknowledgedAt} revision={d.revision} status={d.status} sample={d.kind === "sample"} />
                                     )}
                                   </div>
                                   {staged > 0 && (
@@ -1466,7 +1514,7 @@ export default function App() {
                       </div>
                     </div>
                   ))}
-                  <p className="nv-foot">Deliverables · {visibleDeliverables.length} รายการ · backed by Supabase (RLS-scoped)</p>
+                  <p className="nv-foot">{DW.foot} · {visibleDeliverables.length} รายการ · backed by Supabase (RLS-scoped)</p>
                 </div>
               </div>
             )}
@@ -1489,6 +1537,7 @@ export default function App() {
       {/* Deliverable drawer */}
       {drawerDeliverable && (
         <DeliverableDrawer key={drawerDeliverable.id} d={drawerDeliverable} eng={eng} busy={busy}
+          categories={detailCats.map((c) => c.cat)}
           onClose={() => setOpenDeliverable(null)}
           onUpdate={updateDeliverable} onUpload={uploadDeliverableFiles} onRemoveFile={removeDeliverableFile}
           onDeliver={deliverDeliverable} onDelete={deleteDeliverable} onDownload={downloadDeliverableFile}
@@ -1521,7 +1570,8 @@ export default function App() {
           busy={busy} onClose={() => setModal(null)} onConfirm={openNextPeriod} />
       )}
       {modal === "createDeliverable" && eng && (
-        <CreateDeliverableModal periodLabel={eng.cadence === "monthly" ? activePeriod?.label : null}
+        <CreateDeliverableModal periodLabel={isMultiPeriod(eng.cadence) ? activePeriod?.label : null}
+          sample={audit} categories={detailCats.map((c) => c.cat)}
           busy={busy} onClose={() => setModal(null)} onCreate={createDeliverable} />
       )}
       {renaming && <RenameModal {...renaming} onClose={() => setRenaming(null)} />}
@@ -1927,14 +1977,15 @@ function PeriodSwitcher({ cadence, periods, periodId, busy, onSwitch, onOpenNext
 // "รุ่นที่ N" badge rather than implying the whole history was one delivery.
 // When the client has asked for a fix, the third step reads as that request
 // instead of a (false) acknowledgement — acknowledged_at is null in that case.
-function DeliveryTrail({ deliveredAt, viewedAt, acknowledgedAt, revision = 1, status, compact }) {
+// A sample document has no acknowledge step, so its trail stops at "viewed".
+function DeliveryTrail({ deliveredAt, viewedAt, acknowledgedAt, revision = 1, status, compact, sample = false }) {
   const revisionRequested = status === "revision_requested";
   const steps = [
     { key: "delivered", label: "ส่งแล้ว", at: deliveredAt },
-    { key: "viewed", label: "ลูกค้าเปิดดูแล้ว", at: viewedAt },
-    revisionRequested
+    { key: "viewed", label: sample ? "ลูกค้าเปิดดู/ดาวน์โหลดแล้ว" : "ลูกค้าเปิดดูแล้ว", at: viewedAt },
+    ...(sample ? [] : [revisionRequested
       ? { key: "flag", label: "ลูกค้าขอแก้ไข", flag: true, tip: "ลูกค้าขอให้แก้ไขรุ่นนี้ — ดูเหตุผลด้านล่าง" }
-      : { key: "acknowledged", label: "ลูกค้ารับทราบแล้ว", at: acknowledgedAt },
+      : { key: "acknowledged", label: "ลูกค้ารับทราบแล้ว", at: acknowledgedAt }]),
   ];
   return (
     <div className={`nv-trail ${compact ? "sm" : ""}`} aria-label="สถานะการส่งมอบ">
@@ -3030,8 +3081,12 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
 // Mirrors Drawer's slide-over shape (same .tk-scrim/.tk-drawer classes) so a
 // deliverable and a request item read as the same kind of surface, just for
 // the opposite direction of the workflow.
-function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemoveFile, onDeliver, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment }) {
+// `d.kind === "sample"` (audit portals): an example document for the client —
+// free-text category (suggested from the phase's request categories), no due
+// date, no acknowledge step; otherwise the same create -> attach -> send flow.
+function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, onUpload, onRemoveFile, onDeliver, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment }) {
   useEscape(true, onClose);
+  const sample = d.kind === "sample";
   const fileRef = useRef(null);
   const [title, setTitle] = useState(d.title);
   const [category, setCategory] = useState(d.category);
@@ -3092,7 +3147,9 @@ function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemove
           <button className="tk-icon" onClick={onClose}>✕</button>
         </div>
         <p className="tk-drawer-meta" style={{ marginTop: -6 }}>
-          {periodLabel ? <>งวด <b>{periodLabel}</b></> : "ไม่ผูกกับงวด (เอกสารเดี่ยว)"}
+          {sample
+            ? <>ตัวอย่างเอกสาร{periodLabel && eng?.cadence === "phased" ? <> · เฟส <b>{periodLabel}</b></> : null}</>
+            : periodLabel ? <>งวด <b>{periodLabel}</b></> : "ไม่ผูกกับงวด (เอกสารเดี่ยว)"}
         </p>
 
         {/* The single most actionable state on this screen: the client asked
@@ -3105,18 +3162,22 @@ function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemove
         {/* Details */}
         <div className="tk-block">
           <p className="tk-block-h">รายละเอียด</p>
-          <label className="tk-field"><span>ชื่องาน</span>
+          <label className="tk-field"><span>{sample ? "ชื่อเอกสารตัวอย่าง" : "ชื่องาน"}</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-          <div className="tk-field-row">
-            <label className="tk-field"><span>หมวด</span>
-              <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                {DELIVERABLE_CATS.map((c) => <option key={c}>{c}</option>)}
-              </select></label>
-            <label className="tk-field"><span>กำหนดส่ง</span>
-              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
-          </div>
+          {sample ? (
+            <SampleCategoryField value={category} onChange={setCategory} categories={categories} />
+          ) : (
+            <div className="tk-field-row">
+              <label className="tk-field"><span>หมวด</span>
+                <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {DELIVERABLE_CATS.map((c) => <option key={c}>{c}</option>)}
+                </select></label>
+              <label className="tk-field"><span>กำหนดส่ง</span>
+                <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+            </div>
+          )}
           <label className="tk-field"><span>ข้อความถึงลูกค้า</span>
-            <textarea className="tk-note" placeholder="ข้อความที่ลูกค้าจะเห็นพร้อมงานนี้…" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+            <textarea className="tk-note" placeholder={sample ? "เช่น ใช้แบบฟอร์มนี้เป็นแนวทาง กรอกข้อมูลของบริษัทแล้วอัปโหลดกลับในคำขอเอกสาร" : "ข้อความที่ลูกค้าจะเห็นพร้อมงานนี้…"} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           <button className="tk-btn full" disabled={busy || !dirty || !title.trim()} onClick={saveEdits}>
             {busy ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}
           </button>
@@ -3186,9 +3247,9 @@ function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemove
         {/* Delivery evidence */}
         {d.status !== "draft" && (
           <div className="tk-block">
-            <p className="tk-block-h">หลักฐานการส่งมอบ</p>
+            <p className="tk-block-h">{sample ? "สถานะ" : "หลักฐานการส่งมอบ"}</p>
             <DeliveryTrail deliveredAt={d.deliveredAt} viewedAt={d.viewedAt} acknowledgedAt={d.acknowledgedAt}
-              revision={d.revision} status={d.status} />
+              revision={d.revision} status={d.status} sample={sample} />
           </div>
         )}
 
@@ -3225,7 +3286,9 @@ function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemove
                   if (confirm(
                     `ส่งรุ่นที่ ${d.revision + 1} ของ "${d.title}" ให้ลูกค้า?\n\n` +
                     `ไฟล์ใหม่ ${stagedFiles.length} รายการจะแทนที่สิ่งที่ลูกค้าเห็นอยู่ตอนนี้ทันที ` +
-                    `และล้างสถานะ "เปิดดูแล้ว/รับทราบแล้ว" ของรุ่นก่อนหน้า — ลูกค้าต้องเปิดดูและรับทราบรุ่นใหม่นี้อีกครั้ง`
+                    (sample
+                      ? `และล้างสถานะ "เปิดดูแล้ว" ของรุ่นก่อนหน้า`
+                      : `และล้างสถานะ "เปิดดูแล้ว/รับทราบแล้ว" ของรุ่นก่อนหน้า — ลูกค้าต้องเปิดดูและรับทราบรุ่นใหม่นี้อีกครั้ง`)
                   )) onDeliver(d.id);
                 }}>
                 <Icon name="send" size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
@@ -3234,6 +3297,13 @@ function DeliverableDrawer({ d, eng, busy, onClose, onUpdate, onUpload, onRemove
               <p className="tk-muted" style={{ margin: "8px 0 0" }}>
                 ส่งล่าสุดเมื่อ {fmtDate(d.deliveredAt)} (รุ่นที่ {d.revision}) — แก้ไขรายละเอียดยังทำได้ แต่ลูกค้าจะเห็นการเปลี่ยนแปลงทันที
               </p>
+              {/* A sent sample is not delivery evidence, so it can simply be withdrawn. */}
+              {sample && (
+                <button className="tk-btn danger full" style={{ marginTop: 8 }} disabled={busy}
+                  onClick={() => { if (confirm(`ลบตัวอย่างเอกสาร "${d.title}"? ลูกค้าจะไม่เห็นและดาวน์โหลดไม่ได้อีก`)) onDelete(d.id); }}>
+                  ลบตัวอย่างนี้
+                </button>
+              )}
             </>
           )}
         </div>
@@ -3553,24 +3623,47 @@ function OpenPeriodModal({ phased = false, periods, busy, onClose, onConfirm }) 
   );
 }
 
-function CreateDeliverableModal({ periodLabel, busy, onClose, onCreate }) {
-  const [category, setCategory] = useState(DELIVERABLE_CATS[0]);
+// Category for a sample document: free text, suggested from the request
+// categories of the phase, so a sample sits next to what it is an example for.
+function SampleCategoryField({ value, onChange, categories }) {
+  const listId = useMemo(() => `sample-cats-${uid()}`, []);
+  return (
+    <label className="tk-field"><span>หมวด</span>
+      <input value={value} onChange={(e) => onChange(e.target.value)} list={listId} placeholder="เช่น เงินฝากธนาคาร" />
+      <datalist id={listId}>{categories.map((c) => <option key={c} value={c} />)}</datalist>
+    </label>
+  );
+}
+
+function CreateDeliverableModal({ periodLabel, sample = false, categories = [], busy, onClose, onCreate }) {
+  const [category, setCategory] = useState(sample ? (categories[0] || "อื่นๆ") : DELIVERABLE_CATS[0]);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [dueDate, setDueDate] = useState("");
   return (
-    <Modal title="สร้างงานส่งมอบใหม่" onClose={onClose}>
-      {periodLabel && <p className="tk-tplblurb" style={{ marginTop: 0 }}>จะผูกกับงวด <b>{periodLabel}</b></p>}
-      <label className="tk-field"><span>หมวด</span>
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          {DELIVERABLE_CATS.map((c) => <option key={c}>{c}</option>)}
-        </select></label>
-      <label className="tk-field"><span>ชื่องาน</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="เช่น ภ.พ.30 เดือน ก.ค. 2569" /></label>
+    <Modal title={sample ? "เพิ่มตัวอย่างเอกสาร" : "สร้างงานส่งมอบใหม่"} onClose={onClose}>
+      {periodLabel && <p className="tk-tplblurb" style={{ marginTop: 0 }}>{sample ? "จะอยู่ในเฟส" : "จะผูกกับงวด"} <b>{periodLabel}</b></p>}
+      {sample && (
+        <p className="tk-tplblurb" style={{ marginTop: 0 }}>
+          ตัวอย่างเอกสารให้ลูกค้าดาวน์โหลดไปใช้เป็นแนวทาง เช่น เมื่อลูกค้าไม่มีเอกสารที่ขอ — สร้างแล้วแนบไฟล์ จากนั้นกด “ส่งให้ลูกค้า”
+        </p>
+      )}
+      {sample ? (
+        <SampleCategoryField value={category} onChange={setCategory} categories={categories} />
+      ) : (
+        <label className="tk-field"><span>หมวด</span>
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            {DELIVERABLE_CATS.map((c) => <option key={c}>{c}</option>)}
+          </select></label>
+      )}
+      <label className="tk-field"><span>{sample ? "ชื่อเอกสารตัวอย่าง" : "ชื่องาน"}</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={sample ? "เช่น ตัวอย่างหนังสือยืนยันยอดเงินฝากธนาคาร" : "เช่น ภ.พ.30 เดือน ก.ค. 2569"} /></label>
       <label className="tk-field"><span>ข้อความถึงลูกค้า (ไม่บังคับ)</span>
         <textarea className="tk-note" value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      <label className="tk-field"><span>กำหนดส่ง (ไม่บังคับ)</span>
-        <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+      {!sample && (
+        <label className="tk-field"><span>กำหนดส่ง (ไม่บังคับ)</span>
+          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+      )}
       <div className="tk-modal-actions">
         <button className="tk-btn ghost" onClick={onClose}>ยกเลิก</button>
         <button className="tk-btn primary" disabled={busy || !title.trim()}

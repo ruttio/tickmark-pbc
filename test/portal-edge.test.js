@@ -474,6 +474,60 @@ describe("file_id lookups are scoped to the resolved engagement", () => {
 });
 
 // ---------------------------------------------------------------------
+// Sample documents (audit portals): the per-phase switch is a real gate
+// ---------------------------------------------------------------------
+describe("sample documents — visible only while their phase has the tab on", () => {
+  const row = (over) => ({
+    id: "D", period_id: "P1", kind: "deliverable", category: "อื่นๆ", title: "t", note: "", status: "delivered",
+    revision: 1, deliverable_files: [], periods: { samples_enabled: false }, ...over,
+  });
+
+  it("deliverables hides drafts and samples of a switched-off phase, and never leaks the gate column", async () => {
+    const token = seedSession({ engagement_id: "E1" });
+    queueFrom("deliverables", {
+      data: [
+        row({ id: "D-draft", status: "draft" }),
+        row({ id: "S-off", kind: "sample", periods: { samples_enabled: false } }),
+        row({ id: "S-on", kind: "sample", period_id: "P2", periods: { samples_enabled: true } }),
+        row({ id: "S-noperiod", kind: "sample", period_id: null, periods: null }),
+        row({ id: "D-ok" }),
+      ],
+      error: null,
+    });
+    const { status, body } = await callAction({ action: "deliverables", token });
+    expect(status).toBe(200);
+    expect(body.deliverables.map((d) => d.id)).toEqual(["S-on", "D-ok"]);
+    expect(body.deliverables.every((d) => !("periods" in d))).toBe(true);
+  });
+
+  it("deliverable_file_url refuses a sample file once its phase's tab is switched off (404, no URL signed)", async () => {
+    const token = seedSession({ engagement_id: "E1" });
+    queueFrom("deliverable_files", { data: { id: "F1", deliverable_id: "S1", storage_path: "E1/deliverables/S1/a.pdf", revision: 1 }, error: null });
+    queueFrom("deliverables", { data: row({ id: "S1", kind: "sample", periods: { samples_enabled: false } }), error: null });
+    const { status } = await callAction({ action: "deliverable_file_url", token, file_id: "F1" });
+    expect(status).toBe(404);
+    expect(presignGetMock).not.toHaveBeenCalled();
+  });
+
+  it("deliverable_file_url serves a sample file while its phase's tab is on", async () => {
+    const token = seedSession({ engagement_id: "E1" });
+    queueFrom("deliverable_files", { data: { id: "F1", deliverable_id: "S1", storage_path: "E1/deliverables/S1/a.pdf", revision: 1 }, error: null });
+    queueFrom("deliverables", { data: row({ id: "S1", kind: "sample", viewed_at: null, periods: { samples_enabled: true } }), error: null });
+    queueFrom("deliverables", { data: null, error: null }); // viewed_at stamp
+    const { status, body } = await callAction({ action: "deliverable_file_url", token, file_id: "F1" });
+    expect(status).toBe(200);
+    expect(body.url).toBe("https://signed.example/get");
+  });
+
+  it("a sample cannot be acknowledged (409)", async () => {
+    const token = seedSession({ engagement_id: "E1" });
+    queueFrom("deliverables", { data: { id: "S1", status: "delivered", kind: "sample" }, error: null });
+    const { status } = await callAction({ action: "ack_deliverable", token, deliverable_id: "S1" });
+    expect(status).toBe(409);
+  });
+});
+
+// ---------------------------------------------------------------------
 // Harness sanity (not a security guarantee, just proves the shim itself
 // answers the un-authenticated actions correctly)
 // ---------------------------------------------------------------------

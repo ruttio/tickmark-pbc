@@ -1,12 +1,13 @@
 # Project status
 
-_Last updated: 2026-12-20. Keep this file short: edit in place, drop lines that are no longer true._
+_Last updated: 2026-12-22. Keep this file short: edit in place, drop lines that are no longer true._
 
 ## Where things stand
-`origin/main` is at `c4224b6` (Gnosis vault backend, merged from the `vault` branch); local `main` is one commit ahead with the overdue fix, not pushed. Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
+`origin/main` at `397ea2c`; local `main` is one commit ahead (sample documents, not pushed). Before it: `c4224b6` (Gnosis vault backend, merged from the `vault` branch); `397ea2c` (overdue fix) pushed on top, 2026-12-20: CI green, Cloudflare Workers build success, live firm and client bundles carry the new rule. Deploys: frontend via Cloudflare (auto-build on push), edge functions and migrations per `DEPLOY.md`.
 
 ## Recently shipped (newest first)
-- Overdue rule (committed 2026-12-20, not pushed): "Overdue" only for an item still `outstanding` (client sent nothing) past its due date; submitted / review / returned / reopened always show their real status. One helper `isItemOverdue` in `lib/dateUtils.js` drives the firm list badge, client chip, dashboard counts, follow-ups and analytics aging. Not checked in the browser (needs a firm login).
+- Sample documents for audit portals (committed 2026-12-22, NOT pushed or deployed): The bookkeeping "งานส่งมอบ" surface, reused as a "ตัวอย่างเอกสาร" tab in audit portals (`once`/`phased`), switched on per phase. Firm: "+ เปิดแท็ปตัวอย่างเอกสารในเฟสนี้" under the header, then the "คำขอเอกสาร | ตัวอย่างเอกสาร" toggle and "ปิดแท็ปนี้ในเฟสนี้". Client: the tab shows only in a phase with it on; open/download plus comments, no acknowledge or revision request. Model: `deliverables.kind = 'sample'` (tied to the phase's `period_id`) + `periods.samples_enabled` (migration `20261222000000_sample_documents.sql`). The `portal` function's `hiddenFromClient()` gates the list, file URLs and comments on that flag, and refuses ack/revision on a sample. Samples are left out of the zip export. Files: the migration, `test/samples.test.js` (new), and edits in `lib/portalApi.js`, `pbc-portal.jsx`, `src/ClientPortal.jsx`, `src/clientI18n.js`, `src/firmPeriods.css`, `supabase/functions/portal/index.ts`, `test/portal-edge.test.js`; committed alone (folder-upload hunks left in the working tree). `npm run verify` 317/317 and vite build OK in a clean checkout of the commit (323 with the uncommitted folder-upload work). Not checked in a browser or against a real Supabase. **Deploy order:** the migration first (the new selects read `kind` / `samples_enabled` / `periods(samples_enabled)`), then the `portal` function, then the frontend.
+- `397ea2c` Overdue rule (pushed 2026-12-20): "Overdue" only for an item still `outstanding` (client sent nothing) past its due date; submitted / review / returned / reopened always show their real status. One helper `isItemOverdue` in `lib/dateUtils.js` drives the firm list badge, client chip, dashboard counts, follow-ups and analytics aging. Not checked in the browser (needs a firm login).
 - `56dbb72` Firm sign-out uses `scope: "local"`, so signing out on the web no longer kills the Gnosis desktop session. Verified in a clean checkout (`npm run verify` 162/162, vite build OK).
 - `d0db9fe` Zip export is named `PBC_<company>_<phase>_<ทั้งหมด|เฉพาะที่ยังไม่ได้โหลด>.zip` (`lib/zipLayout.js`).
 - `c418a68` Zip export: entry names capped under Windows Explorer's limit, de-duplicated; category folders numbered `01_…` and files by position in the category, matching the portal.
@@ -28,8 +29,8 @@ Folder-upload feature, left in the working tree on purpose: `src/FolderUploadMod
 
 ## Not verified yet
 - Drag-to-reorder was only unit-tested for the ordering logic; the gesture itself (long-press, auto-scroll, touch) has had only light manual testing.
-- CI result for the last pushes, and a real zip download from the live site.
-- Phased (audit) portals: the "คำขอเอกสาร / งานส่งมอบ" tabs show only for `monthly` cadence, and the period filter on deliverables checks only `monthly` (`pbc-portal.jsx`, around `visibleDeliverables`). Check before relying on deliverables in phased portals.
+- A real zip download from the live site.
+- Audit portals never show bookkeeping deliverables (`kind = 'deliverable'`): `visibleDeliverables` shows only samples there, and the client shows "งานส่งมอบ" only for `monthly`.
 
 ## Gotchas learned
 - Windows Explorer's zip viewer rejects the whole archive if any entry name is ≥ 260 UTF-8 bytes (Thai is 3 bytes/char). Keep entry paths ≤ 240 bytes.

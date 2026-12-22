@@ -557,6 +557,15 @@ function ClientList({
   // post-sampling / …) but no work sent back — so it gets the period picker
   // alone, not the full month+deliverables bar a bookkeeping portal uses.
   const phased = eng?.cadence === "phased";
+  // An audit portal ('once' | 'phased') gets a "ตัวอย่างเอกสาร" tab only for a
+  // phase the firm switched it on for: example documents to download when the
+  // client doesn't have what was requested. Same list/row as deliverables.
+  const samplesOn = !monthly && !!activePeriod?.samplesEnabled;
+  const docs = useMemo(
+    () => (monthly ? deliverables.filter((d) => d.kind !== "sample")
+      : samplesOn ? deliverables.filter((d) => d.kind === "sample") : []),
+    [deliverables, monthly, samplesOn],
+  );
   // "Unopened" = the client hasn't looked at a single file in it yet — the
   // literal reading of "unopened" for the segment-toggle badge, distinct
   // from "not yet acknowledged" (a deliverable can be opened but still
@@ -569,7 +578,7 @@ function ClientList({
   // convey. 'acknowledged' is excluded the same way (its viewedAt is set);
   // when a new revision lands, both viewedAt and status reset, so it becomes
   // unopened again exactly as it should.
-  const unopenedCount = useMemo(() => deliverables.filter((d) => d.status === "delivered" && !d.viewedAt).length, [deliverables]);
+  const unopenedCount = useMemo(() => docs.filter((d) => d.status === "delivered" && !d.viewedAt).length, [docs]);
 
   if (phase === "loading" && !eng)
     return <div className="nv-page"><div className="tk-boot" style={{ color: "#64748B" }}>{t(lang, "list.loading")}</div></div>;
@@ -614,15 +623,16 @@ function ClientList({
           sent back to show. A one-off audit portal is a single request list and
           nothing else, so it keeps the plain pre-periods layout — no toggle, no
           month picker, nothing new for a client to interpret. */}
-      {monthly && (
+      {(monthly || samplesOn) && (
         <ViewBar
           view={view} setView={setView} unopenedCount={unopenedCount}
+          docsLabel={t(lang, monthly ? "view.deliverables" : "view.samples")}
           periods={periods} activePeriodId={activePeriodId} onPeriodChange={onPeriodChange} lang={lang}
         />
       )}
       {/* Phased audit: just the phase picker (no deliverables tab). Hides itself
           when there's only one phase — same as a plain one-off audit. */}
-      {phased && (
+      {phased && !samplesOn && (
         <div className="dv-bar">
           <PeriodSwitcher periods={periods} activePeriodId={activePeriodId} onChange={onPeriodChange} lang={lang} />
         </div>
@@ -635,8 +645,8 @@ function ClientList({
         </div>
       )}
 
-      {view === "deliverables" && monthly ? (
-        <DeliverablesList deliverables={deliverables} token={token} engagementId={engagementId} onOpened={onDeliverableOpened} onAck={onAck} onRequestRevision={onRequestRevision} lang={lang} />
+      {view === "deliverables" && (monthly || samplesOn) ? (
+        <DeliverablesList deliverables={docs} sample={!monthly} token={token} engagementId={engagementId} onOpened={onDeliverableOpened} onAck={onAck} onRequestRevision={onRequestRevision} lang={lang} />
       ) : items.length === 0 ? (
         <div className="nv-list"><div style={{ padding: "40px 16px", textAlign: "center", color: "#64748B", fontSize: 13 }}>{t(lang, "list.empty")}</div></div>
       ) : (
@@ -701,13 +711,13 @@ function ClientList({
    active or whether the request list is empty, since it's the only way to
    reach the deliverables tab. The period switcher degrades to nothing when
    there's only one period (annual audit portals never see it). --------- */
-function ViewBar({ view, setView, unopenedCount, periods, activePeriodId, onPeriodChange, lang }) {
+function ViewBar({ view, setView, unopenedCount, docsLabel, periods, activePeriodId, onPeriodChange, lang }) {
   return (
     <div className="dv-bar">
       <div className="nv-seg dv-view-seg">
         <button className={view === "requests" ? "on" : ""} onClick={() => setView("requests")}>{t(lang, "view.requests")}</button>
         <button className={view === "deliverables" ? "on" : ""} onClick={() => setView("deliverables")}>
-          {t(lang, "view.deliverables")}
+          {docsLabel}
           {unopenedCount > 0 && <span className="dv-badge">{unopenedCount}</span>}
         </button>
       </div>
@@ -759,7 +769,7 @@ function PeriodSwitcher({ periods, activePeriodId, onChange, lang }) {
 }
 
 /* ---------- deliverables view — what the firm sent back ---------------- */
-function DeliverablesList({ deliverables, token, engagementId, onOpened, onAck, onRequestRevision, lang }) {
+function DeliverablesList({ deliverables, sample = false, token, engagementId, onOpened, onAck, onRequestRevision, lang }) {
   const grouped = useMemo(() => {
     const m = new Map();
     [...deliverables].sort((a, b) => a.sort - b.sort).forEach((d) => {
@@ -777,8 +787,8 @@ function DeliverablesList({ deliverables, token, engagementId, onOpened, onAck, 
       <div className="nv-list">
         <div className="dv-empty">
           <span className="ic"><Icon name="inbox" size={20} /></span>
-          <div>{t(lang, "deliv.emptyTitle")}</div>
-          <div className="sub">{t(lang, "deliv.emptySub")}</div>
+          <div>{t(lang, sample ? "sample.emptyTitle" : "deliv.emptyTitle")}</div>
+          <div className="sub">{t(lang, sample ? "sample.emptySub" : "deliv.emptySub")}</div>
         </div>
       </div>
     );
@@ -794,7 +804,7 @@ function DeliverablesList({ deliverables, token, engagementId, onOpened, onAck, 
           </div>
           <div className="nv-list">
             {rows.map((d) => (
-              <DeliverableRow key={d.id} item={d} token={token} engagementId={engagementId} onOpened={onOpened} onAck={onAck} onRequestRevision={onRequestRevision} lang={lang} />
+              <DeliverableRow key={d.id} item={d} sample={sample} token={token} engagementId={engagementId} onOpened={onOpened} onAck={onAck} onRequestRevision={onRequestRevision} lang={lang} />
             ))}
           </div>
         </div>
@@ -804,7 +814,9 @@ function DeliverablesList({ deliverables, token, engagementId, onOpened, onAck, 
   );
 }
 
-function DeliverableRow({ item, token, engagementId, onOpened, onAck, onRequestRevision, lang }) {
+// sample: an example document (audit portals) — just open/download and talk;
+// no acknowledge or revision-request step, and only "new" vs "opened".
+function DeliverableRow({ item, sample = false, token, engagementId, onOpened, onAck, onRequestRevision, lang }) {
   const [preview, setPreview] = useState(null);
   const [err, setErr] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -845,11 +857,13 @@ function DeliverableRow({ item, token, engagementId, onOpened, onAck, onRequestR
   // client to-do is structural, not color: no action buttons render at all,
   // just their own note read back and a quiet reassurance line below.
   const unopened = item.status === "delivered" && !item.viewedAt;
-  const stateCls = item.status === "acknowledged" ? "done"
+  const stateCls = sample ? (unopened ? "new" : "done")
+    : item.status === "acknowledged" ? "done"
     : item.status === "revision_requested" ? "requested"
     : unopened ? "new" : "wait";
   const chipTone = stateCls === "done" ? "mint" : stateCls === "new" ? "info" : "amber";
-  const chipLabel = stateCls === "done" ? t(lang, "deliv.chipAcked")
+  const chipLabel = sample ? t(lang, unopened ? "sample.chipNew" : "sample.chipOpened")
+    : stateCls === "done" ? t(lang, "deliv.chipAcked")
     : stateCls === "requested" ? t(lang, "deliv.chipRequested")
     : stateCls === "new" ? t(lang, "deliv.chipNew") : t(lang, "deliv.chipWaiting");
 
@@ -931,7 +945,7 @@ function DeliverableRow({ item, token, engagementId, onOpened, onAck, onRequestR
         <div className="nv-crow-sub">
           <span className="dv-cat">{item.category}</span>
           {item.dueDate != null && <span className="dv-meta">{t(lang, "deliv.dueBy", { date: fmtDate(item.dueDate, lang) })}</span>}
-          {item.deliveredAt != null && <span className="dv-meta">{t(lang, "deliv.deliveredOn", { date: fmtDate(item.deliveredAt, lang) })}</span>}
+          {item.deliveredAt != null && <span className="dv-meta">{t(lang, sample ? "sample.sharedOn" : "deliv.deliveredOn", { date: fmtDate(item.deliveredAt, lang) })}</span>}
         </div>
 
         {item.note && (
@@ -995,7 +1009,9 @@ function DeliverableRow({ item, token, engagementId, onOpened, onAck, onRequestR
           </div>
         )}
 
-        {item.status === "acknowledged" ? (
+        {sample ? (
+          <div className="dv-meta dv-samplehint">{t(lang, "sample.hint")}</div>
+        ) : item.status === "acknowledged" ? (
           <div className="dv-acked"><Icon name="check" size={13} />{t(lang, "deliv.ackedOn", { date: fmtDate(item.acknowledgedAt, lang) })}</div>
         ) : item.status === "revision_requested" ? null /* the note above says it all — no action, no button */ : confirming ? (
           // A deliberate two-step confirm, not a single click — acknowledging
