@@ -51,7 +51,20 @@ jobs:
       - name: Apply database migrations
         run: supabase db push --remote --yes
       - name: Deploy all Edge Functions
-        run: supabase functions deploy --remote="$SUPABASE_PROJECT_ID" --yes
+        # Supabase's API sometimes answers 5xx for a moment. Redeploying is safe to
+        # repeat, so try up to 3 times before failing the run.
+        run: |
+          for attempt in 1 2 3; do
+            if supabase functions deploy --remote="$SUPABASE_PROJECT_ID" --yes; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Function deploy attempt $attempt failed; retrying in $((attempt * 15))s"
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Function deploy failed after 3 attempts"
+          exit 1
       - name: Read-only smoke tests
         run: |
           curl --fail --silent --show-error \
