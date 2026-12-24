@@ -112,3 +112,12 @@
 .nv-ghead-edit:hover{opacity:1;color:var(--ledger-navy,#123563);background:rgba(18,53,99,.08)}
 .nv-ghead-edit:disabled{opacity:.3;cursor:default}
 .imp-cat{display:flex;align-items:center}
+
+/* ---- document list on a request item: firm-side fields ---- */
+.tk-field textarea{font-family:'Inter','IBM Plex Sans Thai',system-ui,sans-serif;font-size:14px;line-height:1.6;border:1px solid var(--line);border-radius:var(--space-1);padding:9px 10px;background:var(--card);color:var(--ink);resize:vertical}
+.tk-field textarea:focus{outline:none;border-color:var(--pine);box-shadow:0 0 0 4px var(--pine-tint)}
+.rq-split{align-self:flex-start;margin:-6px 0 12px}
+.nv-doc-sub .docs{font:500 11px 'Inter','IBM Plex Sans Thai',sans-serif;color:#12B39A}
+.imp-row.docs-open{flex-wrap:wrap}
+.imp-docbtn{flex:none;border:0;background:none;padding:4px 2px;cursor:pointer;white-space:nowrap;font:500 12px 'Inter','IBM Plex Sans Thai',sans-serif;color:var(--pine)}
+.imp-docs{flex:1 0 100%;padding:4px 0 0 25px}

@@ -6,6 +6,9 @@ import { useEscape } from "./src/useEsc.js";
 import { SUPABASE_CONFIGURED } from "./lib/supabaseClient.js";
 import { FilePreviewModal, isPreviewable } from "./src/FilePreview.jsx";
 import { CommentThread } from "./src/CommentThread.jsx";
+import { DocRequest } from "./src/DocRequest.jsx";
+import { RequestFields, DocFields, toRequestFields, fromRequestFields } from "./src/RequestFields.jsx";
+import { splitRequestText } from "./lib/docList.js";
 import { Analytics } from "./src/Analytics.jsx";
 import { Icon } from "./src/icons.jsx";
 import { isItemOverdue } from "./lib/dateUtils.js";
@@ -377,14 +380,14 @@ export function parsePBC(aoa) {
   let hr = -1;
   for (let r = 0; r < aoa.length; r++) {
     const cells = (aoa[r] || []).map((x) => String(x == null ? "" : x).trim().toLowerCase());
-    const hasKey = cells.some((x) => /status|requested|description|process/.test(x));
-    const hasAnchor = cells.some((x) => x === "no." || x === "no") || cells.some((x) => /status/.test(x));
+    const hasKey = cells.some((x) => /status|requested|description|process|สถานะ|กระบวนการ|หมวด|รายการ|เอกสาร/.test(x));
+    const hasAnchor = cells.some((x) => x === "no." || x === "no" || /^ลำดับ/.test(x)) || cells.some((x) => /status|สถานะ/.test(x));
     if (hasKey && hasAnchor) { hr = r; break; }
   }
   if (hr < 0) hr = 0;
   const head = (aoa[hr] || []).map((x) => String(x == null ? "" : x).trim().toLowerCase());
   const find = (re) => head.findIndex((x) => re.test(x));
-  const noCol = find(/^no\.?$/);
+  const noCol = find(/^no\.?$|^ลำดับ/);
   // Dedicated category column ("Process" / "Category" / "Section" / "หมวด").
   // Many PBC templates put the section name here on EVERY row, not in the
   // description column — so detect it explicitly instead of inferring.
@@ -438,8 +441,10 @@ export function parsePBC(aoa) {
       if (d && !text) { cat = d; continue; }
     }
     if (!text) continue;
+    // "title – scope: (1) … (2) …" in one cell → a short title + a document list.
+    const split = splitRequestText(text);
     items.push({
-      id: uid(), category: cat || "General", text,
+      id: uid(), category: cat || "General", text: split.title, docs: split.docs, docScope: split.scope,
       status: mapImportStatus(statusCol >= 0 ? cellStr(row, statusCol) : ""),
       remark: remarkCol >= 0 ? cellStr(row, remarkCol) : "", include: true,
     });
@@ -453,6 +458,15 @@ export function parsePBC(aoa) {
     },
     items,
   };
+}
+
+// Every visible sheet that holds request items → [{ name, meta, items }], in
+// workbook order. A year's PBC file often has one sheet per audit phase.
+export function readPBCSheets(wb) {
+  return wb.SheetNames
+    .filter((_, i) => !wb.Workbook?.Sheets?.[i]?.Hidden)
+    .map((name) => ({ name, ...parsePBC(XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: true })) }))
+    .filter((s) => s.items.length);
 }
 
 /* ---------- Seed data so the prototype isn't empty ---------------------- */
@@ -639,7 +653,7 @@ export default function App() {
   const buildRollSource = (e) => ({
     client: e.client, template: e.template, periodEnd: e.periodEnd,
     clientEmail: e.clientEmail, groupId: e.groupId || "",
-    items: (e.items || []).filter((it) => !it.archivedAt).map((it) => ({ category: it.category, description: it.description, required: it.required })),
+    items: (e.items || []).filter((it) => !it.archivedAt).map((it) => ({ category: it.category, description: it.description, docs: it.docs, docScope: it.docScope, required: it.required })),
   });
   const markAllRead = () => run(() => firmApi.markAllSeen(), loadDashboard);
 
@@ -726,7 +740,7 @@ export default function App() {
         { client, template, periodEnd, code, retentionDays: retDays, autoDelete, clientEmail, cadence, language },
         items.map((it, i) => ({
           ref: String(i + 1).padStart(2, "0"), category: it.category || "General",
-          description: it.description, required: it.required ?? true, dueDate: baseDue, status: "outstanding", sort: i,
+          description: it.description, docs: it.docs, docScope: it.docScope, required: it.required ?? true, dueDate: baseDue, status: "outstanding", sort: i,
         }))
       );
       if (groupId) { try { await firmApi.setEngagementGroup(id, groupId); } catch (_) { /* keep the portal even if grouping fails */ } }
@@ -745,7 +759,7 @@ export default function App() {
         { client, template: "นำเข้าจาก Excel (PBC)", periodEnd, code, retentionDays: retDays, autoDelete, clientEmail },
         items.map((it, i) => ({
           ref: String(i + 1).padStart(2, "0"), category: it.category || "General",
-          description: it.text, required: true, dueDate: baseDue, status: it.status, sort: i,
+          description: it.text, docs: it.docs, docScope: it.docScope, required: true, dueDate: baseDue, status: it.status, sort: i,
         }))
       );
       setModal(null); setImportDraft(null); setOpenItem(null);
@@ -767,6 +781,8 @@ export default function App() {
           ref: String(sort + 1).padStart(2, "0"),
           category: it.category || "General",
           description: it.text,
+          docs: it.docs,
+          docScope: it.docScope,
           required: true,
           dueDate: baseDue,
           status: it.status,
@@ -780,11 +796,11 @@ export default function App() {
   // New items land in whichever month is currently being viewed (so adding
   // one while looking at an older/closed month doesn't silently attach it to
   // whatever the server's default-open-period fallback would have picked).
-  const addItem = ({ category, description, required, dueDate }) =>
+  const addItem = ({ category, description, docs, docScope, required, dueDate }) =>
     run(async () => {
       const sort = periodItems.length;
       await firmApi.addItem(eng.id, {
-        ref: String(sort + 1).padStart(2, "0"), category, description, required, dueDate,
+        ref: String(sort + 1).padStart(2, "0"), category, description, docs, docScope, required, dueDate,
         periodId: isMultiPeriod(eng.cadence) ? periodId : null,
       }, sort);
       setModal(null);
@@ -975,12 +991,10 @@ export default function App() {
     try {
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: "array", cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true });
-      const draft = parsePBC(aoa);
-      if (!draft.items.length) { alert("ไม่พบรายการเอกสารในไฟล์นี้ — โปรดตรวจสอบว่ามีหัวคอลัมน์ Status / Description"); return; }
+      const sheets = readPBCSheets(wb);
+      if (!sheets.length) { alert("ไม่พบรายการเอกสารในไฟล์นี้ — โปรดตรวจสอบว่ามีหัวคอลัมน์ Status / Description หรือ สถานะ / รายการเอกสาร"); return; }
       setImportMode(mode);
-      setImportDraft(draft); setModal("import");
+      setImportDraft({ ...sheets[0], sheets }); setModal("import");
     } catch (err) { console.error(err); alert("อ่านไฟล์ไม่สำเร็จ: " + err.message); }
   };
 
@@ -1033,7 +1047,7 @@ export default function App() {
     const q = itemQ.trim().toLowerCase();
     return grouped
       .filter(([cat]) => catSel.length === 0 || catSel.includes(cat))
-      .map(([cat, items]) => [cat, items.filter((it) => !q || `${it.ref} ${it.description}`.toLowerCase().includes(q))])
+      .map(([cat, items]) => [cat, items.filter((it) => !q || `${it.ref} ${it.description} ${it.docs.join(" ")}`.toLowerCase().includes(q))])
       .filter(([, items]) => items.length > 0);
   }, [grouped, catSel, itemQ]);
 
@@ -1131,9 +1145,9 @@ export default function App() {
   // matches what's on screen — see periodItems above.
   const exportCSV = () => {
     if (!eng) return;
-    const head = ["Ref", "Category", "Description", "Note", "Required", "Due date", "Status", "Files"];
+    const head = ["Ref", "Category", "Description", "Documents", "Note", "Required", "Due date", "Status", "Files"];
     const rows = periodItems.map((it) => [
-      it.ref, it.category, it.description, it.firmNote || "", it.required ? "Required" : "Optional",
+      it.ref, it.category, it.description, it.docs.map((d, i) => `(${i + 1}) ${d}`).join(" "), it.firmNote || "", it.required ? "Required" : "Optional",
       it.dueDate ? new Date(it.dueDate).toISOString().slice(0, 10) : "",
       STATUS[it.status].label, it.files.map((f) => f.name).join(" | "),
     ]);
@@ -1416,6 +1430,7 @@ export default function App() {
                                   <div className="nv-doc-main">
                                     <div className="nv-doc-name">{it.description}{it.required && <span className="req" title="Required">•</span>}</div>
                                     <div className="nv-doc-sub">
+                                      {it.docs.length > 0 && <span className="docs">ขอ {it.docs.length} อย่าง</span>}
                                       {it.files.length > 0 && <span className="f">{it.files.length} file{it.files.length > 1 ? "s" : ""}</span>}
                                       {it.commentCount > 0 && <span className="cmt"><Icon name="chat" size={11} style={{ verticalAlign: "-1px", marginRight: 3 }} />{it.commentCount}</span>}
                                       {it.firmNote && <span className="note" title={it.firmNote}>โน้ต</span>}
@@ -1524,7 +1539,7 @@ export default function App() {
 
       {/* Item drawer */}
       {drawerItem && (
-        <Drawer key={drawerItem.id} item={drawerItem} role="firm" busy={busy} onClose={() => setOpenItem(null)}
+        <Drawer key={drawerItem.id} item={drawerItem} role="firm" withDocs={audit} busy={busy} onClose={() => setOpenItem(null)}
           onSetStatus={setStatus} onDelete={deleteItem} onDownload={downloadFile} onSaveNote={saveItemNote}
           onPreviewUrl={(f) => firmApi.signedDownloadUrl(f.storagePath, { inline: true, contentType: f.type })}
           onListComments={(itemId) => firmApi.listComments(itemId)}
@@ -1557,7 +1572,7 @@ export default function App() {
       {modal === "generate" && <GenerateModal busy={busy} source={rollSource} onClose={() => { setModal(null); setRollSource(null); }} onCreate={generateEngagement} />}
       {modal === "groups" && <ClientGroupsModal onClose={() => setModal(null)} onChanged={loadDashboard} />}
       {modal === "add" && eng && (
-        <AddItemModal eng={{ ...eng, items: periodItems }}
+        <AddItemModal eng={{ ...eng, items: periodItems }} withDocs={audit}
           periodLabel={isMultiPeriod(eng.cadence) ? activePeriod?.label : null}
           onClose={() => setModal(null)} onAdd={addItem} />
       )}
@@ -2854,7 +2869,15 @@ function PortalSettingsModal({ eng, onClose, onSavePasscode, onSaveRetention, on
   );
 }
 
-function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment, onDeleteComment, onSaveNote, onUpdateItem, onReturn, onUploadSample, onRemoveSample, canDelete, busy }) {
+// What the edit form changed. The document columns are sent only when they
+// differ, so editing a plain item touches exactly what it did before.
+function itemTextPatch(item, edit) {
+  const next = fromRequestFields(edit);
+  const same = next.docScope === item.docScope && next.docs.join("\n") === item.docs.join("\n");
+  return same ? { description: next.description } : next;
+}
+
+function Drawer({ item, role, withDocs = false, onClose, onUpload, onRemoveFile, onSetStatus, onDelete, onDownload, onPreviewUrl, onListComments, onAddComment, onDeleteComment, onSaveNote, onUpdateItem, onReturn, onUploadSample, onRemoveSample, canDelete, busy }) {
   useEscape(true, onClose);
   const fileRef = useRef(null);
   const sampleRef = useRef(null);
@@ -2898,7 +2921,7 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
   const toggleReject = (id) => setRejectedSet((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [firmNote, setFirmNote] = useState(item.firmNote || "");
   const [editing, setEditing] = useState(false);
-  const [editDesc, setEditDesc] = useState(item.description || "");
+  const [edit, setEdit] = useState(() => toRequestFields(item));
   const [editDue, setEditDue] = useState(item.dueDate ? new Date(item.dueDate).toISOString().slice(0, 10) : "");
   const s = STATUS[item.status];
   return (
@@ -2916,14 +2939,13 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
         {editing && role === "firm" && onUpdateItem ? (
           <div className="tk-block" style={{ marginBottom: 12 }}>
             <p className="tk-block-h">แก้ไขรายการ</p>
-            <label className="tk-field"><span>ชื่อรายการ</span>
-              <input value={editDesc} onChange={(e) => setEditDesc(e.target.value)} /></label>
+            <RequestFields value={edit} onChange={setEdit} withDocs={withDocs || item.docs.length > 0} />
             <label className="tk-field"><span>กำหนดส่ง (due date)</span>
               <input type="date" value={editDue} onChange={(e) => setEditDue(e.target.value)} /></label>
             <div style={{ display: "flex", gap: 8 }}>
-              <button className="tk-btn primary" disabled={busy || !editDesc.trim()}
-                onClick={() => { onUpdateItem(item.id, { description: editDesc.trim(), dueDate: editDue ? new Date(editDue).getTime() : null }); setEditing(false); }}>บันทึก</button>
-              <button className="tk-btn ghost" onClick={() => { setEditing(false); setEditDesc(item.description || ""); }}>ยกเลิก</button>
+              <button className="tk-btn primary" disabled={busy || !edit.title.trim()}
+                onClick={() => { onUpdateItem(item.id, { ...itemTextPatch(item, edit), dueDate: editDue ? new Date(editDue).getTime() : null }); setEditing(false); }}>บันทึก</button>
+              <button className="tk-btn ghost" onClick={() => { setEditing(false); setEdit(toRequestFields(item)); }}>ยกเลิก</button>
             </div>
           </div>
         ) : (
@@ -2931,10 +2953,15 @@ function Drawer({ item, role, onClose, onUpload, onRemoveFile, onSetStatus, onDe
             <h3 className="tk-drawer-title">
               {item.description}
               {role === "firm" && onUpdateItem && (
-                <button type="button" className="tk-link" style={{ marginLeft: 8, fontSize: 12 }} onClick={() => setEditing(true)}>แก้ไข</button>
+                <button type="button" className="tk-link" style={{ marginLeft: 8, fontSize: 12 }} onClick={() => { setEdit(toRequestFields(item)); setEditing(true); }}>แก้ไข</button>
               )}
             </h3>
             <p className="tk-drawer-meta">{item.category} · {item.required ? "Required" : "Optional"} · Due {fmtDate(item.dueDate)}{isOverdue(item) && <span className="tk-od"> (overdue)</span>}</p>
+            {item.docs.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <DocRequest docs={item.docs} scope={item.docScope} heading={`เอกสารที่ต้องส่ง ${item.docs.length} อย่าง`} />
+              </div>
+            )}
           </>
         )}
 
@@ -3328,7 +3355,7 @@ function DeliverableDrawer({ d, eng, busy, categories = [], onClose, onUpdate, o
 function GenerateModal({ onClose, onCreate, busy, source }) {
   const flatten = (t) => t.groups.flatMap(([category, rows]) =>
     rows.map(([description, required]) => ({ id: uid(), category, description, required, include: true })));
-  const fromSource = () => (source?.items || []).map((it) => ({ id: uid(), category: it.category || "General", description: it.description, required: it.required ?? true, include: true }));
+  const fromSource = () => (source?.items || []).map((it) => ({ id: uid(), category: it.category || "General", description: it.description, docs: it.docs, docScope: it.docScope, required: it.required ?? true, include: true }));
   const [tplKey, setTplKey] = useState(source ? "__source__" : TEMPLATES[0].key);
   const [items, setItems] = useState(() => source ? fromSource() : flatten(TEMPLATES[0]));
   const [client, setClient] = useState(source?.client || "");
@@ -3409,7 +3436,7 @@ function GenerateModal({ onClose, onCreate, busy, source }) {
       sendInvite: sendInvite && !!clientEmail.trim(),
       groupId: groupId || null,
       language,
-      items: included.map((i) => ({ category: i.category, description: i.description, required: i.required })),
+      items: included.map((i) => ({ category: i.category, description: i.description, docs: i.docs, docScope: i.docScope, required: i.required })),
     });
   };
   return (
@@ -3550,11 +3577,11 @@ function BulkReturnModal({ count, busy, onClose, onConfirm }) {
   );
 }
 
-function AddItemModal({ eng, periodLabel, onClose, onAdd }) {
+function AddItemModal({ eng, withDocs = false, periodLabel, onClose, onAdd }) {
   const cats = [...new Set(eng.items.map((i) => i.category))];
   const [category, setCategory] = useState(cats[0] || "General");
   const [newCat, setNewCat] = useState("");
-  const [description, setDescription] = useState("");
+  const [text, setText] = useState(() => toRequestFields());
   const [required, setRequired] = useState(true);
   const [due, setDue] = useState(new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10));
   const finalCat = newCat.trim() || category;
@@ -3567,15 +3594,17 @@ function AddItemModal({ eng, periodLabel, onClose, onAdd }) {
         </select>
       </label>
       <label className="tk-field"><span>…or new section</span><input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="leave blank to use the one above" /></label>
-      <label className="tk-field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What should the client provide?" /></label>
+      <RequestFields value={text} onChange={setText} withDocs={withDocs}
+        titleLabel={withDocs ? "ชื่อรายการ" : "Description"}
+        placeholder={withDocs ? "เช่น รายได้จากการขาย ปี 2569 หรือวางข้อความจาก Excel ที่มี (1) (2) (3)" : "What should the client provide?"} />
       <div className="tk-field-row">
         <label className="tk-field"><span>Due date</span><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
         <label className="tk-check"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} /> Required</label>
       </div>
       <div className="tk-modal-actions">
         <button className="tk-btn ghost" onClick={onClose}>Cancel</button>
-        <button className="tk-btn primary" disabled={!description.trim()}
-          onClick={() => onAdd({ category: finalCat, description: description.trim(), required, dueDate: new Date(due).getTime() })}>Add item</button>
+        <button className="tk-btn primary" disabled={!text.title.trim()}
+          onClick={() => onAdd({ category: finalCat, ...fromRequestFields(text), required, dueDate: new Date(due).getTime() })}>Add item</button>
       </div>
     </Modal>
   );
@@ -3687,6 +3716,20 @@ function CreateDeliverableModal({ periodLabel, sample = false, categories = [], 
   );
 }
 
+// Edit one imported row's document list before it is saved.
+function ImportDocs({ item, onChange }) {
+  const [text, setText] = useState(() => toRequestFields(item));
+  return (
+    <div className="imp-docs">
+      <DocFields value={text} onChange={(v) => {
+        setText(v);
+        const { docs, docScope } = fromRequestFields(v);
+        onChange({ docs, docScope });
+      }} />
+    </div>
+  );
+}
+
 function ImportModal({ draft, mode = "create", periodLabel = null, onClose, onImport }) {
   // 'create' = the file becomes a brand-new portal (needs client + passcode).
   // 'append' = the file adds rows to the portal already open, so every
@@ -3697,6 +3740,9 @@ function ImportModal({ draft, mode = "create", periodLabel = null, onClose, onIm
   const [periodEnd, setPeriodEnd] = useState(toDateInput(parseYearEnd(draft.meta.yearEnd)));
   const [due, setDue] = useState(toDateInput(Date.now() + 14 * DAY));
   const [items, setItems] = useState(draft.items.map((i) => ({ ...i })));
+  const [sheet, setSheet] = useState(0);
+  const [docsOpen, setDocsOpen] = useState(null);   // item id whose document list is being edited
+  const pickSheet = (i) => { setSheet(i); setItems(draft.sheets[i].items.map((it) => ({ ...it }))); setDocsOpen(null); };
   const [code, setCode] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [retDays, setRetDays] = useState(90);
@@ -3719,6 +3765,13 @@ function ImportModal({ draft, mode = "create", periodLabel = null, onClose, onIm
           : "อ่านจากไฟล์ Excel แล้ว — แก้ไข/เอารายการออกได้ตามต้องการ จากนั้นกดยืนยันเพื่อสร้างลิสต์ลงพอร์ทัล"}
       </p>
 
+      {draft.sheets?.length > 1 && (
+        <label className="tk-field"><span>ชีตที่จะนำเข้า</span>
+          <select value={sheet} onChange={(e) => pickSheet(Number(e.target.value))}>
+            {draft.sheets.map((s, i) => <option key={s.name} value={i}>{s.name} ({s.items.length} รายการ)</option>)}
+          </select>
+        </label>
+      )}
       {append ? (
         <div className="tk-field-row">
           <label className="tk-field"><span>กำหนดส่ง (ทุกข้อ)</span><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
@@ -3751,13 +3804,22 @@ function ImportModal({ draft, mode = "create", periodLabel = null, onClose, onIm
           <div key={cat} className="imp-group">
             <div className="imp-cat">{cat}</div>
             {rows.map((it) => (
-              <div key={it.id} className={`imp-row ${it.include ? "" : "off"}`}>
+              <div key={it.id} className={`imp-row ${it.include ? "" : "off"} ${docsOpen === it.id ? "docs-open" : ""}`}>
                 <input type="checkbox" checked={it.include} onChange={(e) => update(it.id, { include: e.target.checked })} />
                 <input className="imp-text" value={it.text} onChange={(e) => update(it.id, { text: e.target.value })} />
+                {it.docs.length > 0 && (
+                  <button type="button" className="imp-docbtn" aria-expanded={docsOpen === it.id}
+                    onClick={() => setDocsOpen(docsOpen === it.id ? null : it.id)}>
+                    เอกสาร {it.docs.length} อย่าง {docsOpen === it.id ? "▲" : "▼"}
+                  </button>
+                )}
                 <select className="imp-status" value={it.status} onChange={(e) => update(it.id, { status: e.target.value })}>
                   <option value="outstanding">ค้างรับ</option>
                   <option value="accepted">ได้รับแล้ว</option>
                 </select>
+                {docsOpen === it.id && (
+                  <ImportDocs item={it} onChange={(patch) => update(it.id, patch)} />
+                )}
               </div>
             ))}
           </div>

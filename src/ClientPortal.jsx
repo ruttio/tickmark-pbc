@@ -22,6 +22,7 @@ import { clientApi } from "../lib/portalApi.js";
 import { SUPABASE_CONFIGURED } from "../lib/supabaseClient.js";
 import { FilePreviewModal, isPreviewable } from "./FilePreview.jsx";
 import { CommentThread } from "./CommentThread.jsx";
+import { DocRequest } from "./DocRequest.jsx";
 import { ALLOWED_EXT, fileError } from "./uploadRules.js";
 import { compressImage } from "./imageCompress.js";
 import { Icon } from "./icons.jsx";
@@ -525,7 +526,7 @@ function ClientList({
       const passStatus = statusSel.length === 0 || statusSel.some((f) =>
         f === "overdue" ? isOverdue(it) : f === "action" ? needsAction(it) : it.status === f);
       const passCat = catSel.length === 0 || catSel.includes(it.category);
-      const passText = !s || `${it.ref} ${it.description}`.toLowerCase().includes(s);
+      const passText = !s || `${it.ref} ${it.description} ${it.docs.join(" ")}`.toLowerCase().includes(s);
       return passStatus && passCat && passText;
     });
     const m = new Map();
@@ -1191,7 +1192,7 @@ function ClientRow({ item, index, token, engagementId, onUploaded, autoOpen, onS
   };
 
   return (
-    <div ref={rowRef} className={`nv-crow ${rowCls}`}>
+    <div ref={rowRef} className={`nv-crow ${rowCls} ${item.docs.length ? "has-docs" : ""}`}>
       <span className="nv-crow-no">{index}</span>
       <div className="nv-crow-main">
         <div className="nv-crow-name">{item.description}{item.required && <span className="req" title="Required">•</span>}</div>
@@ -1206,6 +1207,10 @@ function ClientRow({ item, index, token, engagementId, onUploaded, autoOpen, onS
         {item.status === "returned" && item.note && (
           <div className="nv-cnote rust"><b>{t(lang, "row.returnedByFirm")}</b> {item.note}</div>
         )}
+        {/* Folded once the client has sent the item: they no longer need it in the way. */}
+        <DocRequest docs={item.docs} scope={item.docScope} folded={["submitted", "review", "accepted"].includes(item.status)}
+          heading={t(lang, "docs.heading", { n: item.docs.length })}
+          showLabel={t(lang, "docs.show", { n: item.docs.length })} hideLabel={t(lang, "docs.hide")} />
         {item.firmNote && (
           <div className="nv-cnote note"><b><Icon name="note" size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />{t(lang, "deliv.noteFromFirm")}</b> {item.firmNote}</div>
         )}

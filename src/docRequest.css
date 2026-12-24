@@ -1,0 +1,18 @@
+/* Documents wanted on one request item (client row + firm drawer) */
+.dq-box{margin:10px 0;border:1px solid #E5E7EB;border-radius:10px;background:#FFFFFF;overflow:hidden}
+.dq-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;padding:8px 14px;background:#F6F8FB;border-bottom:1px solid #E5E7EB;font:400 12px/1.5 'Inter','IBM Plex Sans Thai',sans-serif;color:#64748B}
+.dq-head b{font-weight:600;font-size:13px;color:#0F172A}
+.dq-list{list-style:none;margin:0;padding:4px 0;counter-reset:dq}
+.dq-list li{counter-increment:dq;display:flex;gap:10px;padding:6px 14px;font:400 13.5px/1.55 'Inter','IBM Plex Sans Thai',sans-serif;color:#0F172A;overflow-wrap:anywhere}
+.dq-list li+li{border-top:1px solid #F6F8FB}
+.dq-list li::before{content:counter(dq);flex:none;min-width:18px;text-align:right;font-weight:600;color:#12B39A}
+.dq-toggle{display:block;margin-top:8px;padding:4px 0;border:0;background:none;cursor:pointer;font:500 12.5px 'Inter','IBM Plex Sans Thai',sans-serif;color:#12B39A;text-align:left}
+.dq-box+.nv-cnote{margin-top:0}
+.dq-box~.nv-cnote{margin-bottom:10px}
+/* Phones: the status chip moves into the corner so the list gets the full row. */
+@media(max-width:560px){
+  .nv-crow.has-docs{position:relative}
+  .nv-crow.has-docs .nv-crow-st{position:absolute;top:12px;right:12px}
+  .nv-crow.has-docs .nv-crow-name,.nv-crow.has-docs .nv-crow-name+.nv-crow-sub{padding-right:118px}
+  .nv-crow.has-docs .dq-box{margin-left:-34px}
+}
